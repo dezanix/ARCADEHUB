@@ -17,6 +17,9 @@ export type GameGenre =
 
 export type GameSourceType = 'original' | 'open-source';
 
+export type GameIntegrationMode = 'native' | 'iframe';
+export type GameIntegrationStatus = 'verified' | 'experimental' | 'disabled';
+
 export interface GameMetadata {
   id: string;
   slug: string;
@@ -27,6 +30,14 @@ export interface GameMetadata {
   bespokeArt?: string;
   sourceType: GameSourceType;
   license: string;
+  originalAuthor: string;
+  sourceRepository: string;
+  attributionRequirements: string;
+  integrationStatus: GameIntegrationStatus;
+  integrationMode?: GameIntegrationMode;
+  iframeSrc?: string;
+  iframeAspect?: 'landscape' | 'square';
+  supportsPauseMessage?: boolean;
   minPlayers: number;
   maxPlayers: number;
   offlineCompatible: boolean;

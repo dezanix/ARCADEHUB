@@ -102,6 +102,28 @@ export const GameDetailsPage: React.FC = () => {
               <strong>Controls:</strong> {game.controlsSummary}
             </div>
 
+            <div className="mt-4 nb-border-2 bg-[#FFFDF5] p-3 text-xs font-mono space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span><strong>Author:</strong> {game.originalAuthor}</span>
+                <span><strong>License:</strong> {game.license} · <strong>Status:</strong> {game.integrationStatus.toUpperCase()}</span>
+              </div>
+              <div className="text-neutral-700">
+                <strong>Attribution:</strong> {game.attributionRequirements}
+              </div>
+              {game.sourceRepository.startsWith('http') && (
+                <div>
+                  <a
+                    href={game.sourceRepository}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline font-bold text-[#171717]"
+                  >
+                    Source Repository: {game.sourceRepository}
+                  </a>
+                </div>
+              )}
+            </div>
+
             {savedSnapshot && (
               <div className="mt-4 nb-border-2 bg-[#B7F7A8] px-4 py-2.5 text-xs font-mono">
                 Saved state available: <strong>{savedSnapshot.label}</strong> (Score {savedSnapshot.score})

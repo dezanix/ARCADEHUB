@@ -25,7 +25,7 @@ export const HomePage: React.FC = () => {
               PLAY ANYWHERE · COMPETE EVERYWHERE
             </p>
             <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl leading-[1.03] tracking-tight text-balance">
-              12 Arcade Classics Ready Offline &amp; Live 1v1
+              {GAME_CATALOG.length} Arcade Classics Ready Offline &amp; Live 1v1
             </h1>
             <p className="mt-4 text-base sm:text-lg text-[#171717] max-w-2xl leading-relaxed">
               Launch single-player games without internet, persist saves locally in IndexedDB, and sync your progress or challenge rivals online whenever you reconnect.
@@ -37,7 +37,7 @@ export const HomePage: React.FC = () => {
               to="/games"
               className="nb-btn bg-[#171717] text-white px-6 py-3 text-sm sm:text-base font-bold flex items-center gap-2"
             >
-              Explore All 12 Games <ArrowRight className="w-4 h-4" />
+              Explore All {GAME_CATALOG.length} Games <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
               to="/offline"
@@ -97,7 +97,7 @@ export const HomePage: React.FC = () => {
             </p>
           </div>
           <Link to="/games" className="nb-btn bg-white px-4 py-2 text-sm font-bold flex items-center gap-1.5">
-            View All 12 <ArrowRight className="w-4 h-4" />
+            View All {GAME_CATALOG.length} <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
 

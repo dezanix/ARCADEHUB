@@ -575,6 +575,7 @@ setInterval(() => {
 
 async function startServer() {
   if (!isProd) {
+    app.use('/games', express.static(path.resolve(__dirname, 'public', 'games'), { redirect: false }));
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -587,7 +588,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { redirect: false }));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });

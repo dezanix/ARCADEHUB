@@ -93,6 +93,59 @@ const BespokeSvgArt: React.FC<{ artKey: string; accent: string }> = ({ artKey, a
           <rect x="135" y="242" width="130" height="22" fill="#6685FF" stroke="#FFFFFF" strokeWidth="4" />
         </svg>
       );
+    case 'aim-trainer':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#6685FF" />
+          <circle cx="200" cy="150" r="90" fill="#FFFFFF" stroke="#171717" strokeWidth="6" />
+          <circle cx="200" cy="150" r="60" fill="#FF70A6" stroke="#171717" strokeWidth="5" />
+          <circle cx="200" cy="150" r="30" fill="#FFE14D" stroke="#171717" strokeWidth="5" />
+          <line x1="200" y1="35" x2="200" y2="265" stroke="#171717" strokeWidth="4" />
+          <line x1="85" y1="150" x2="315" y2="150" stroke="#171717" strokeWidth="4" />
+        </svg>
+      );
+    case 'reaction-time':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#B7F7A8" />
+          <rect x="85" y="45" width="230" height="210" fill="#171717" />
+          <polygon points="215,65 155,160 202,160 185,235 250,135 202,135" fill="#FFE14D" stroke="#FFFFFF" strokeWidth="4" />
+        </svg>
+      );
+    case 'sliding-puzzle':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#FFE14D" />
+          <rect x="90" y="38" width="220" height="224" fill="#171717" />
+          <rect x="102" y="50" width="60" height="60" fill="#B7F7A8" stroke="#171717" strokeWidth="3" />
+          <rect x="170" y="50" width="60" height="60" fill="#B7F7A8" stroke="#171717" strokeWidth="3" />
+          <rect x="238" y="50" width="60" height="60" fill="#FF70A6" stroke="#171717" strokeWidth="3" />
+          <rect x="102" y="118" width="60" height="60" fill="#6685FF" stroke="#171717" strokeWidth="3" />
+          <rect x="170" y="118" width="60" height="60" fill="#FFFFFF" stroke="#171717" strokeWidth="3" />
+          <rect x="238" y="118" width="60" height="60" fill="#FFE14D" stroke="#171717" strokeWidth="3" />
+          <rect x="102" y="186" width="60" height="60" fill="#FFFFFF" stroke="#171717" strokeWidth="3" />
+          <rect x="170" y="186" width="60" height="60" fill="#FF70A6" stroke="#171717" strokeWidth="3" />
+          <text x="132" y="90" textAnchor="middle" fontWeight="900" fontSize="26" fill="#171717">1</text>
+          <text x="200" y="90" textAnchor="middle" fontWeight="900" fontSize="26" fill="#171717">2</text>
+          <text x="268" y="90" textAnchor="middle" fontWeight="900" fontSize="26" fill="#171717">15</text>
+          <text x="132" y="158" textAnchor="middle" fontWeight="900" fontSize="26" fill="#FFFFFF">4</text>
+          <text x="200" y="158" textAnchor="middle" fontWeight="900" fontSize="26" fill="#171717">5</text>
+        </svg>
+      );
+    case 'solitaire':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#166534" />
+          <rect x="65" y="55" width="110" height="165" fill="#6685FF" stroke="#171717" strokeWidth="6" />
+          <rect x="78" y="68" width="84" height="139" fill="none" stroke="#FFE14D" strokeWidth="4" />
+          <rect x="145" y="42" width="110" height="165" fill="#FFFFFF" stroke="#171717" strokeWidth="6" />
+          <text x="163" y="75" fontWeight="900" fontSize="26" fill="#171717">A</text>
+          <text x="200" y="138" textAnchor="middle" fontWeight="900" fontSize="48" fill="#171717">♠</text>
+          <rect x="225" y="75" width="110" height="165" fill="#FFE14D" stroke="#171717" strokeWidth="6" />
+          <text x="243" y="108" fontWeight="900" fontSize="26" fill="#E11D48">K</text>
+          <text x="280" y="172" textAnchor="middle" fontWeight="900" fontSize="48" fill="#E11D48">♥</text>
+        </svg>
+      );
     case 'sudoku-master':
     default:
       return (

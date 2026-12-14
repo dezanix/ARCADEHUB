@@ -1,9 +1,23 @@
+import fs from 'fs';
+import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
 import { GAME_CATALOG, ACHIEVEMENT_CATALOG } from '../src/games/catalog';
 import { GAME_COMPONENTS, resolveGameComponent } from '../src/games/registry';
 import { CHESS_ENGINE_PROFILES, pickLocalChessMove } from '../src/games/chessAiEngine';
 import { countSudokuSolutions, generateSudoku, isValidPlacement } from '../src/games/SudokuMasterGame';
+import {
+  createSolvedBoard,
+  isSolved,
+  isSolvable,
+  shuffleBoard,
+  slideTileAt,
+} from '../src/games/SlidingPuzzleGame';
+import {
+  canMoveToFoundation,
+  canMoveToTableau,
+  dealKlondike,
+} from '../src/games/SolitaireGame';
 import {
   applyChessMove,
   applyTicTacToeMove,
@@ -15,13 +29,55 @@ import {
 } from '../src/multiplayer/roomEngine';
 
 describe('ARCADEHUB Game Catalog & SDK Registry', () => {
-  it('contains at least 12 complete offline-compatible games', () => {
-    expect(GAME_CATALOG.length).toBeGreaterThanOrEqual(12);
+  it('contains 22 complete offline-compatible games with verified metadata and excludes removed titles', () => {
+    expect(GAME_CATALOG.length).toBe(22);
+    const seenSlugs = new Set<string>();
     for (const game of GAME_CATALOG) {
+      expect(seenSlugs.has(game.slug)).toBe(false);
+      seenSlugs.add(game.slug);
+
       expect(game.offlineCompatible).toBe(true);
+      expect(game.integrationStatus).toBe('verified');
       expect(game.version).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(game.originalAuthor.trim().length).toBeGreaterThan(0);
+      expect(game.sourceRepository.trim().length).toBeGreaterThan(0);
+      expect(game.attributionRequirements.trim().length).toBeGreaterThan(0);
+      expect(['MIT', 'Apache-2.0', 'CC0', 'BSD-2-Clause', 'BSD-3-Clause']).toContain(game.license);
       expect(resolveGameComponent(game.slug)).toBeDefined();
       expect(GAME_COMPONENTS[game.slug]).toBeTruthy();
+    }
+
+    for (const removed of ['line-trap', 'ludo-classic', 'hex-puzzle', 'sports-football', 'slope-track']) {
+      expect(seenSlugs.has(removed)).toBe(false);
+      expect(resolveGameComponent(removed)).toBeNull();
+    }
+    expect(GAME_CATALOG.find((g) => g.slug === 'sliding-puzzle')?.integrationMode).toBe('native');
+    expect(GAME_CATALOG.find((g) => g.slug === 'solitaire')?.integrationMode).toBe('native');
+  });
+
+  it('verifies every remaining imported iframe game has local files, LICENSE.txt, and zero external runtime CDN tags', () => {
+    const iframeGames = GAME_CATALOG.filter((g) => g.integrationMode === 'iframe');
+    expect(iframeGames.length).toBe(8);
+
+    for (const game of iframeGames) {
+      expect(game.iframeSrc).toBe(`/games/${game.slug}/index.html`);
+
+      const gameDir = path.resolve(process.cwd(), 'public', 'games', game.slug);
+      const htmlPath = path.join(gameDir, 'index.html');
+      const licensePath = path.join(gameDir, 'LICENSE.txt');
+
+      expect(fs.existsSync(htmlPath)).toBe(true);
+      expect(fs.existsSync(licensePath)).toBe(true);
+
+      for (const assetUrl of game.requiredAssets) {
+        if (assetUrl.startsWith('/games/')) {
+          const assetFile = path.resolve(process.cwd(), 'public', assetUrl.slice(1));
+          expect(fs.existsSync(assetFile)).toBe(true);
+        }
+      }
+
+      const html = fs.readFileSync(htmlPath, 'utf8');
+      expect(html).not.toMatch(/<(?:script|link)\b[^>]*(?:src|href)=["']https?:\/\//i);
     }
   });
 
@@ -30,6 +86,47 @@ describe('ARCADEHUB Game Catalog & SDK Registry', () => {
     for (const ach of ACHIEVEMENT_CATALOG) {
       expect(ach.xpReward).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('Native 15 Sliding Puzzle & Klondike Solitaire Engines', () => {
+  it('generates solvable 3x3, 4x4, and 5x5 boards and slides tiles accurately', () => {
+    for (const size of [3, 4, 5] as const) {
+      const board = shuffleBoard(size);
+      expect(isSolvable(board, size)).toBe(true);
+      expect(isSolved(board)).toBe(false);
+    }
+    const solved = createSolvedBoard(4);
+    expect(isSolved(solved)).toBe(true);
+    // Slide whole bottom row left-to-right into blank index 15
+    const shifted = slideTileAt(solved, 4, 12);
+    expect(shifted?.steps).toBe(3);
+    expect(shifted?.board[12]).toBe(0);
+    expect(shifted?.board[15]).toBe(15);
+  });
+
+  it('deals 52 unique cards in Klondike Solitaire and enforces foundation and tableau rules', () => {
+    const state = dealKlondike();
+    const dealtIds = new Set([
+      ...state.stock.map((c) => c.id),
+      ...state.tableau.flat().map((c) => c.id),
+    ]);
+    expect(dealtIds.size).toBe(52);
+    expect(state.stock.length).toBe(24);
+    expect(state.tableau.map((c) => c.length)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+
+    const aceSpades = { id: 'S1', suit: 'S' as const, rank: 1, faceUp: true };
+    const twoSpades = { id: 'S2', suit: 'S' as const, rank: 2, faceUp: true };
+    const redQueen = { id: 'H12', suit: 'H' as const, rank: 12, faceUp: true };
+    const blackKing = { id: 'S13', suit: 'S' as const, rank: 13, faceUp: true };
+
+    expect(canMoveToFoundation(aceSpades, [])).toBe(true);
+    expect(canMoveToFoundation(twoSpades, [])).toBe(false);
+    expect(canMoveToFoundation(twoSpades, [aceSpades])).toBe(true);
+
+    expect(canMoveToTableau(blackKing, [])).toBe(true);
+    expect(canMoveToTableau(redQueen, [])).toBe(false);
+    expect(canMoveToTableau(redQueen, [blackKing])).toBe(true);
   });
 });
 

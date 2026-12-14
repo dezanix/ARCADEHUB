@@ -1,0 +1,1 @@
+import{t as e}from"./rolldown-runtime-P3Pd_6ND.js";import{P as t}from"./palette-BCeGhwvu.js";var n=e({EXTRA_CONTROLS:()=>r}),r={mark:{label:`Mark X`,keys:[`F`],buttons:[t.y]},tool:{label:`Switch tool`,keys:[`T`],buttons:[t.x]}};export{n,r as t};
