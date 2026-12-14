@@ -5,7 +5,7 @@ import { soundFx } from '../sdk/soundFx';
 
 const COLS = 10;
 const ROWS = 20;
-const CELL = 24;
+const CELL = 30;
 
 const SHAPES: { matrix: number[][]; color: string }[] = [
   { matrix: [[1, 1, 1, 1]], color: '#6685FF' },
@@ -295,15 +295,15 @@ export const BlockMasterGame: React.FC<GameComponentProps> = ({
   }, [status, stats.level, move]);
 
   return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="flex w-full max-w-[320px] items-center justify-between bg-[#FFFDF5] nb-border-2 px-4 py-2 font-mono text-sm">
+    <div className="w-full flex flex-col items-center gap-4">
+      <div className="flex w-full max-w-[260px] sm:max-w-[290px] md:max-w-[310px] lg:max-w-[330px] items-center justify-between bg-[#FFFDF5] nb-border-2 px-4 py-2.5 font-mono text-sm md:text-base">
         <span>SCORE: <strong className="tabular-nums">{stats.score}</strong></span>
         <span>LINES: <strong className="tabular-nums">{stats.lines}</strong></span>
         <span>LVL: <strong className="tabular-nums">{stats.level}</strong></span>
       </div>
 
-      <div className="relative nb-border nb-shadow bg-[#171717]">
-        <canvas ref={canvasRef} width={COLS * CELL} height={ROWS * CELL} className="block" />
+      <div className="relative nb-border nb-shadow bg-[#171717] w-[260px] sm:w-[290px] md:w-[310px] lg:w-[330px]">
+        <canvas ref={canvasRef} width={COLS * CELL} height={ROWS * CELL} className="block w-full h-auto" />
         {status !== 'PLAYING' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#171717]/85 p-5 text-center text-white">
             <h3 className="font-display text-2xl text-[#FFE14D] mb-2">

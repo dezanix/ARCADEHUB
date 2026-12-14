@@ -206,7 +206,7 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({
   const myRoleSymbol = multiplayer ? (multiplayer.playerRole === 'host' ? 'X' : 'O') : null;
 
   return (
-    <div className="flex flex-col items-center gap-5">
+    <div className="w-full flex flex-col items-center gap-5">
       {!multiplayer && (
         <div className="flex flex-wrap items-center justify-center gap-2">
           <button
@@ -242,7 +242,7 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({
         </div>
       )}
 
-      <div className="nb-border-2 bg-[#FFFDF5] px-5 py-2 font-mono text-sm font-bold">
+      <div className="nb-border-2 bg-[#FFFDF5] px-5 py-2.5 font-mono text-sm md:text-base font-bold">
         {winState.winner ? (
           winState.winner === 'DRAW' ? (
             <span>Result: DRAW</span>
@@ -258,7 +258,7 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-3 bg-[#171717] p-3 nb-border nb-shadow-lg">
+      <div className="grid grid-cols-3 gap-3 md:gap-4 bg-[#171717] p-3 md:p-4 nb-border nb-shadow-lg">
         {board.map((cell, idx) => {
           const isWinCell = winState.line?.includes(idx);
           return (
@@ -266,7 +266,7 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({
               key={idx}
               onClick={() => handleCellClick(idx)}
               aria-label={`Square ${idx + 1}`}
-              className={`w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center font-display text-5xl nb-border-2 transition-colors ${
+              className={`w-24 h-24 sm:w-32 sm:h-32 md:w-36 md:h-36 lg:w-40 lg:h-40 flex items-center justify-center font-display text-5xl md:text-6xl nb-border-2 transition-colors ${
                 isWinCell
                   ? 'bg-[#B7F7A8]'
                   : cell === 'X'

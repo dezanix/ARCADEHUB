@@ -298,14 +298,14 @@ export const BrickBreakerGame: React.FC<GameComponentProps> = ({
   };
 
   return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="flex w-full max-w-[520px] items-center justify-between nb-border-2 bg-[#FFFDF5] px-4 py-2 font-mono text-sm">
+    <div className="w-full flex flex-col items-center gap-4">
+      <div className="flex w-full max-w-[520px] md:max-w-[660px] lg:max-w-[760px] items-center justify-between nb-border-2 bg-[#FFFDF5] px-4 py-2.5 font-mono text-sm md:text-base">
         <span>SCORE: <strong className="tabular-nums">{hud.score}</strong></span>
         <span>LEVEL: <strong className="tabular-nums">{hud.level}</strong></span>
         <span>LIVES: <strong className="tabular-nums">{hud.lives}</strong></span>
       </div>
 
-      <div className="relative nb-border nb-shadow bg-[#171717] w-full max-w-[520px]">
+      <div className="relative nb-border nb-shadow bg-[#171717] w-full max-w-[520px] md:max-w-[660px] lg:max-w-[760px]">
         <canvas
           ref={canvasRef}
           width={W}

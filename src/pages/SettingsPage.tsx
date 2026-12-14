@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
-import { Trash2, Volume2, VolumeX } from 'lucide-react';
+import { MousePointer2, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import {
+  applyCursorTheme,
+  getCursorPreviewSvgs,
+  getSavedCursorTheme,
+  type CursorThemeId,
+} from '../lib/customCursor';
 import { offlineDB } from '../offline/db';
 import { useArcadeStore } from '../store/useArcadeStore';
 
@@ -8,8 +14,14 @@ export const SettingsPage: React.FC = () => {
   const soundEnabled = useArcadeStore((s) => s.soundEnabled);
   const toggleSound = useArcadeStore((s) => s.toggleSound);
   const refreshLocalState = useArcadeStore((s) => s.refreshLocalState);
+  const [cursorTheme, setCursorTheme] = useState<CursorThemeId>(() => getSavedCursorTheme());
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearedMsg, setClearedMsg] = useState<string | null>(null);
+
+  const handleCursorChange = (theme: CursorThemeId) => {
+    setCursorTheme(theme);
+    applyCursorTheme(theme);
+  };
 
   const handleClearOffline = async () => {
     await offlineDB.downloaded_games.clear();
@@ -35,6 +47,64 @@ export const SettingsPage: React.FC = () => {
             {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
             {soundEnabled ? 'Enabled' : 'Muted'}
           </button>
+        </div>
+
+        <div className="border-t-2 border-neutral-200 pt-5 space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="font-bold text-base flex items-center gap-2">
+                <MousePointer2 className="w-4 h-4" /> Neobrutalist Custom Cursor
+              </h2>
+              <p className="text-sm text-neutral-600">
+                Choose your desktop pointer pack across menus, buttons, inputs, and game canvases.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {(
+              [
+                { id: 'gold', label: 'Default Gold', bg: 'bg-[#FFE14D]' },
+                { id: 'electric', label: 'Electric Pop', bg: 'bg-[#6685FF] text-white' },
+                { id: 'system', label: 'System Default', bg: 'bg-neutral-100' },
+              ] as const
+            ).map((opt) => {
+              const active = cursorTheme === opt.id;
+              const previews = opt.id === 'system' ? null : getCursorPreviewSvgs(opt.id);
+              return (
+                <button
+                  key={opt.id}
+                  onClick={() => handleCursorChange(opt.id)}
+                  className={`nb-btn p-3 text-left flex flex-col gap-2 ${
+                    active ? opt.bg : 'bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-sm">{opt.label}</span>
+                    {active && (
+                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 bg-[#171717] text-[#FFE14D]">
+                        ACTIVE
+                      </span>
+                    )}
+                  </div>
+                  {previews ? (
+                    <div className="flex items-center gap-1.5 bg-[#FFFDF5] nb-border-2 px-2 py-1.5">
+                      {Object.entries(previews).map(([name, svg]) => (
+                        <img
+                          key={name}
+                          src={`data:image/svg+xml,${encodeURIComponent(svg)}`}
+                          alt={`${opt.label} ${name} cursor`}
+                          className="w-5 h-5"
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="font-mono text-xs text-neutral-600 py-1.5">Standard OS cursor</p>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="border-t-2 border-neutral-200 pt-5 flex items-center justify-between gap-4">

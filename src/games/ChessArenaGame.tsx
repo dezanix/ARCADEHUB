@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from 'chess.js';
-import { ArrowUpDown, Cpu, Flag, Pause, Play, RotateCcw, Save, Undo2 } from 'lucide-react';
+import { ArrowUpDown, Cpu, Flag, Pause, Play, RotateCcw, Save, Shuffle, Undo2 } from 'lucide-react';
 import { useGameSdkBridge, type GameComponentProps, type GameLifecycleStatus } from '../sdk/ArcadeGameSDK';
 import { soundFx } from '../sdk/soundFx';
 import { ChessPieceSvg } from './ChessPieceSvg';
@@ -102,12 +102,26 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
     return 300;
   });
 
+  const [playerColorChoice, setPlayerColorChoice] = useState<'w' | 'b' | 'random'>(() => {
+    const saved = savedState?.playerColorChoice;
+    return saved === 'b' || saved === 'random' ? saved : 'w';
+  });
+  const [humanColor, setHumanColor] = useState<Color>(() => {
+    if (!multiplayer && (savedState?.humanColor === 'w' || savedState?.humanColor === 'b')) {
+      return savedState.humanColor;
+    }
+    return 'w';
+  });
   const [selected, setSelected] = useState<Square | null>(null);
   const [lastMove, setLastMove] = useState<LastMoveSquares | null>(() =>
     savedState?.lastMove && !multiplayer ? (savedState.lastMove as LastMoveSquares) : null,
   );
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
-  const [flipped, setFlipped] = useState<boolean>(() => multiplayer?.playerRole === 'guest');
+  const [flipped, setFlipped] = useState<boolean>(() => {
+    if (multiplayer) return multiplayer.playerRole === 'guest';
+    if (savedState?.humanColor === 'b') return true;
+    return false;
+  });
 
   const [whiteClock, setWhiteClock] = useState<number | null>(() => {
     if (multiplayer) return 300;
@@ -140,6 +154,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
   const isGameOver = chess.isGameOver() || isTimedOut || resignedBy !== null;
 
   const myColor = multiplayer ? (multiplayer.playerRole === 'host' ? 'w' : 'b') : null;
+  const aiColor: Color = humanColor === 'w' ? 'b' : 'w';
   const activeEngineProfile = useMemo(
     () => CHESS_ENGINE_PROFILES.find((p) => p.id === engineId) ?? CHESS_ENGINE_PROFILES[1],
     [engineId],
@@ -215,7 +230,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
     if (chess.isThreefoldRepetition()) return 'Draw by Repetition';
     if (chess.isInsufficientMaterial()) return 'Draw — Insufficient Material';
     if (chess.isDraw()) return 'Draw';
-    if (!multiplayer && mode === 'ai' && turn === 'b' && engineStatus.thinking) {
+    if (!multiplayer && mode === 'ai' && turn === aiColor && engineStatus.thinking) {
       return `${activeEngineProfile.eloLabel} thinking...`;
     }
     const turnLabel = turn === 'w' ? 'White' : 'Black';
@@ -229,6 +244,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
     resignedBy,
     multiplayer,
     mode,
+    aiColor,
     engineStatus.thinking,
     activeEngineProfile.eloLabel,
   ]);
@@ -249,9 +265,26 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
   );
 
   const resetMatch = useCallback(
-    (clockSeconds: number | null | undefined = baseClockSec) => {
+    (
+      clockSeconds: number | null | undefined = baseClockSec,
+      colorChoiceOverride?: 'w' | 'b' | 'random',
+      modeOverride?: 'ai' | 'local-2p',
+    ) => {
       const targetClock = clockSeconds === undefined ? baseClockSec : clockSeconds;
+      const targetMode = modeOverride ?? mode;
+      const choice = colorChoiceOverride ?? playerColorChoice;
+      const resolvedHumanColor: Color =
+        targetMode === 'ai'
+          ? choice === 'random'
+            ? Math.random() < 0.5
+              ? 'w'
+              : 'b'
+            : choice
+          : 'w';
+
       const fresh = new Chess().fen();
+      setHumanColor(resolvedHumanColor);
+      setFlipped(targetMode === 'ai' ? resolvedHumanColor === 'b' : false);
       setFen(fresh);
       setFenStack([fresh]);
       setSelected(null);
@@ -266,7 +299,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
       matchReportedRef.current = false;
       startTimeRef.current = Date.now();
     },
-    [baseClockSec],
+    [baseClockSec, mode, playerColorChoice],
   );
 
   useGameSdkBridge({
@@ -315,12 +348,13 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
   useEffect(() => {
     if (multiplayer || matchReportedRef.current) return;
     if ((whiteClock !== null && whiteClock <= 0) || (blackClock !== null && blackClock <= 0)) {
-      const whiteWon = blackClock !== null && blackClock <= 0;
-      if (whiteWon) soundFx.win();
+      const winnerColor: Color = blackClock !== null && blackClock <= 0 ? 'w' : 'b';
+      const playerWon = mode === 'ai' ? winnerColor === humanColor : winnerColor === 'w';
+      if (playerWon) soundFx.win();
       else soundFx.gameOver();
-      reportFinishedOnce(whiteWon, whiteWon ? 280 : 60);
+      reportFinishedOnce(playerWon, playerWon ? 280 : 60);
     }
-  }, [whiteClock, blackClock, multiplayer, reportFinishedOnce]);
+  }, [whiteClock, blackClock, multiplayer, mode, humanColor, reportFinishedOnce]);
 
   const applyLocalMove = useCallback(
     (from: Square, to: Square, promotion: 'q' | 'r' | 'b' | 'n' = 'q') => {
@@ -342,20 +376,20 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
       onScoreUpdate(nextHistory.length * 15);
 
       if (next.isGameOver()) {
-        const whiteWon = next.isCheckmate() && next.turn() === 'b';
+        const playerWon = next.isCheckmate() && (mode === 'local-2p' || next.turn() === aiColor);
         const isDraw = next.isDraw() || next.isStalemate();
-        if (whiteWon) soundFx.win();
+        if (playerWon) soundFx.win();
         else soundFx.gameOver();
-        reportFinishedOnce(whiteWon, whiteWon ? 360 : isDraw ? 150 : 90);
+        reportFinishedOnce(playerWon, playerWon ? 360 : isDraw ? 150 : 90);
       }
       return true;
     },
-    [fen, history, onScoreUpdate, reportFinishedOnce],
+    [fen, history, mode, aiColor, onScoreUpdate, reportFinishedOnce],
   );
 
   // AI Bot turn (Online Engine via /api/chess/engine with Offline Local Fallback)
   useEffect(() => {
-    if (multiplayer || mode !== 'ai' || turn !== 'b' || isGameOver || status !== 'PLAYING' || pendingPromotion) {
+    if (multiplayer || mode !== 'ai' || turn !== aiColor || isGameOver || status !== 'PLAYING' || pendingPromotion) {
       return;
     }
 
@@ -455,6 +489,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
     fen,
     turn,
     mode,
+    aiColor,
     engineId,
     isGameOver,
     status,
@@ -465,10 +500,17 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
     reportFinishedOnce,
   ]);
 
+  const canUndo =
+    !multiplayer &&
+    !isGameOver &&
+    status !== 'PAUSED' &&
+    (mode === 'ai' ? (humanColor === 'b' ? fenStack.length > 2 : fenStack.length > 1) : fenStack.length > 1);
+
   const handleUndo = () => {
-    if (multiplayer || status === 'PAUSED' || fenStack.length <= 1 || isGameOver) return;
-    const stepsBack = mode === 'ai' ? (turn === 'w' && fenStack.length >= 3 ? 2 : 1) : 1;
-    const targetIdx = Math.max(0, fenStack.length - 1 - stepsBack);
+    if (!canUndo) return;
+    const stepsBack = mode === 'ai' ? (turn === humanColor && fenStack.length >= 3 ? 2 : 1) : 1;
+    const minStackLen = mode === 'ai' && humanColor === 'b' ? 2 : 1;
+    const targetIdx = Math.max(minStackLen - 1, fenStack.length - 1 - stepsBack);
     const nextStack = fenStack.slice(0, targetIdx + 1);
     const nextHist = history.slice(0, targetIdx);
     setFenStack(nextStack);
@@ -483,10 +525,10 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
 
   const handleResign = () => {
     if (multiplayer || isGameOver) return;
-    const losingColor = mode === 'ai' ? 'w' : turn;
+    const losingColor = mode === 'ai' ? humanColor : turn;
     setResignedBy(losingColor);
     soundFx.gameOver();
-    reportFinishedOnce(losingColor === 'b', 50);
+    reportFinishedOnce(mode === 'local-2p', 50);
   };
 
   const executeMoveWithPromotionCheck = (from: Square, to: Square) => {
@@ -524,7 +566,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
   const handleSquareClick = (sq: Square) => {
     if (isGameOver || status !== 'PLAYING' || pendingPromotion) return;
     if (multiplayer && turn !== myColor) return;
-    if (!multiplayer && mode === 'ai' && turn === 'b') return;
+    if (!multiplayer && mode === 'ai' && turn !== humanColor) return;
 
     if (selected && legalTargets.has(sq)) {
       executeMoveWithPromotionCheck(selected, sq);
@@ -552,12 +594,14 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
     const label = multiplayer
       ? (side === 'w' ? 'White (Host)' : 'Black (Guest)')
       : mode === 'ai'
-        ? (side === 'w' ? 'You (White)' : `${activeEngineProfile.eloLabel} (Black)`)
+        ? (side === humanColor
+            ? `You (${side === 'w' ? 'White' : 'Black'})`
+            : `${activeEngineProfile.eloLabel} (${side === 'w' ? 'White' : 'Black'})`)
         : (side === 'w' ? 'Player 1 (White)' : 'Player 2 (Black)');
 
     return (
       <div
-        className={`flex w-full h-10 shrink-0 items-center justify-between nb-border-2 px-3 transition-colors ${
+        className={`flex w-full h-10 md:h-11 shrink-0 items-center justify-between nb-border-2 px-3 transition-colors ${
           activeTurn ? 'bg-[#FFE14D]' : 'bg-[#FFFDF5]'
         }`}
       >
@@ -567,7 +611,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
               isWhiteTray ? 'bg-white' : 'bg-[#232329]'
             }`}
           />
-          <span className="font-bold text-xs truncate">{label}</span>
+          <span className="font-bold text-xs md:text-sm truncate">{label}</span>
           <div className="flex items-center -space-x-1 overflow-hidden">
             {capturedList.slice(0, 8).map((t, idx) => (
               <span key={`${t}-${idx}`} className="w-4 h-4 shrink-0 inline-flex items-center justify-center">
@@ -594,8 +638,8 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
   const bottomSide: 'w' | 'b' = flipped ? 'b' : 'w';
 
   return (
-    <div className="flex flex-col lg:flex-row items-start justify-center gap-6 w-full">
-      <div className="flex flex-col items-center gap-2.5 w-full max-w-[464px] mx-auto lg:mx-0">
+    <div className="flex flex-col lg:flex-row items-start justify-center gap-6 lg:gap-8 w-full">
+      <div className="flex flex-col items-center gap-2.5 w-full max-w-[464px] sm:max-w-[520px] md:max-w-[560px] lg:max-w-[580px] mx-auto lg:mx-0">
         {!multiplayer && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 w-full">
@@ -603,7 +647,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
                 <button
                   onClick={() => {
                     setMode('ai');
-                    resetMatch();
+                    resetMatch(baseClockSec, playerColorChoice, 'ai');
                   }}
                   className={`nb-btn px-3 py-1.5 text-xs font-bold ${mode === 'ai' ? 'bg-[#FFE14D]' : 'bg-white'}`}
                 >
@@ -612,7 +656,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
                 <button
                   onClick={() => {
                     setMode('local-2p');
-                    resetMatch();
+                    resetMatch(baseClockSec, playerColorChoice, 'local-2p');
                   }}
                   className={`nb-btn px-3 py-1.5 text-xs font-bold ${mode === 'local-2p' ? 'bg-[#6685FF] text-white' : 'bg-white'}`}
                 >
@@ -640,7 +684,45 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
             </div>
 
             {mode === 'ai' && (
-              <div className="w-full nb-border-2 bg-[#FFFDF5] p-2 space-y-1.5">
+              <div className="w-full nb-border-2 bg-[#FFFDF5] p-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-bold">PLAY AS</span>
+                  <div className="grid grid-cols-3 gap-1 flex-1 max-w-[260px]">
+                    {(
+                      [
+                        { id: 'w', label: 'White' },
+                        { id: 'random', label: 'Random' },
+                        { id: 'b', label: 'Black' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = playerColorChoice === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          onClick={() => {
+                            setPlayerColorChoice(opt.id);
+                            resetMatch(baseClockSec, opt.id, 'ai');
+                          }}
+                          className={`nb-btn px-2 py-1 text-[11px] font-bold flex items-center justify-center gap-1 ${
+                            active ? 'bg-[#B7F7A8]' : 'bg-white'
+                          }`}
+                        >
+                          {opt.id === 'random' ? (
+                            <Shuffle className="w-3 h-3" />
+                          ) : (
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full border border-[#171717] ${
+                                opt.id === 'w' ? 'bg-white' : 'bg-[#232329]'
+                              }`}
+                            />
+                          )}
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between text-[11px] font-mono">
                   <span className="font-bold flex items-center gap-1">
                     <Cpu className="w-3.5 h-3.5" /> ENGINE STRENGTH
@@ -680,72 +762,68 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
 
         {renderPlayerTray(topSide)}
 
-        {/* Fixed 8x8 board container with locked equal grid tracks so squares never resize */}
-        <div className="relative w-full aspect-square shrink-0 nb-border nb-shadow-lg bg-[#171717] overflow-hidden">
-          <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
-            {displayRanks.map((r, rPos) =>
-              displayFiles.map((f, fPos) => {
-                const sq = `${f}${r}` as Square;
-                const boardRow = 8 - r;
-                const boardCol = FILE_INDEX[f];
-                const isLight = (boardRow + boardCol) % 2 === 0;
-                const cell = board[boardRow][boardCol];
-                const isSelected = selected === sq;
-                const isTarget = legalTargets.has(sq);
-                const isLast = lastMove?.from === sq || lastMove?.to === sq;
-                const isKingInCheck = checkKingSquare === sq;
+        {/* Fixed 8x8 Neobrutalist board container with locked equal grid tracks */}
+        <div className="relative w-full aspect-square shrink-0 border-[4px] border-[#171717] shadow-[6px_6px_0px_#171717] bg-[#FFE14D] p-1.5 overflow-hidden">
+          <div className="relative w-full h-full border-[3px] border-[#171717] bg-[#171717] overflow-hidden">
+            <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
+              {displayRanks.map((r, rPos) =>
+                displayFiles.map((f, fPos) => {
+                  const sq = `${f}${r}` as Square;
+                  const boardRow = 8 - r;
+                  const boardCol = FILE_INDEX[f];
+                  const isLight = (boardRow + boardCol) % 2 === 0;
+                  const cell = board[boardRow][boardCol];
+                  const isSelected = selected === sq;
+                  const isTarget = legalTargets.has(sq);
+                  const isLast = lastMove?.from === sq || lastMove?.to === sq;
+                  const isKingInCheck = checkKingSquare === sq;
 
-                let bgClass = isLight ? 'bg-[#F8F1E1]' : 'bg-[#6D85D8]';
-                if (isLast) bgClass = isLight ? 'bg-[#F7E89B]' : 'bg-[#7F9B5A]';
-                if (isSelected) bgClass = 'bg-[#FFE14D]';
-                if (isKingInCheck) bgClass = 'bg-[#FF5470]';
+                  let bgClass = isLight ? 'bg-[#FFFDF5]' : 'bg-[#7D98FF]';
+                  if (isLast) bgClass = isLight ? 'bg-[#FFE97A]' : 'bg-[#B7F7A8]';
+                  if (isSelected) bgClass = 'bg-[#FF70A6]';
+                  if (isKingInCheck) bgClass = 'bg-[#FF4769]';
 
-                return (
-                  <button
-                    key={sq}
-                    onClick={() => handleSquareClick(sq)}
-                    aria-label={`Square ${sq}${cell ? ` ${cell.color === 'w' ? 'White' : 'Black'} ${cell.type}` : ''}`}
-                    className={`relative w-full h-full min-w-0 min-h-0 overflow-hidden p-0 m-0 flex items-center justify-center select-none transition-colors ${bgClass}`}
-                  >
-                    {fPos === 0 && (
-                      <span
-                        className={`pointer-events-none absolute top-0.5 left-1 font-mono text-[9px] font-bold leading-none ${
-                          isLight ? 'text-[#171717]/65' : 'text-white/80'
-                        }`}
-                      >
-                        {r}
-                      </span>
-                    )}
-                    {rPos === 7 && (
-                      <span
-                        className={`pointer-events-none absolute bottom-0.5 right-1 font-mono text-[9px] font-bold leading-none ${
-                          isLight ? 'text-[#171717]/65' : 'text-white/80'
-                        }`}
-                      >
-                        {f}
-                      </span>
-                    )}
+                  return (
+                    <button
+                      key={sq}
+                      onClick={() => handleSquareClick(sq)}
+                      aria-label={`Square ${sq}${cell ? ` ${cell.color === 'w' ? 'White' : 'Black'} ${cell.type}` : ''}`}
+                      className={`relative w-full h-full min-w-0 min-h-0 overflow-hidden p-0 m-0 flex items-center justify-center select-none transition-colors shadow-[inset_0_0_0_0.5px_rgba(23,23,23,0.22)] ${bgClass} ${
+                        isSelected || isKingInCheck ? 'shadow-[inset_0_0_0_3px_#171717]' : ''
+                      }`}
+                    >
+                      {fPos === 0 && (
+                        <span className="pointer-events-none absolute top-0.5 left-1 font-mono text-[9px] md:text-[11px] font-bold leading-none text-[#171717]">
+                          {r}
+                        </span>
+                      )}
+                      {rPos === 7 && (
+                        <span className="pointer-events-none absolute bottom-0.5 right-1 font-mono text-[9px] md:text-[11px] font-bold uppercase leading-none text-[#171717]">
+                          {f}
+                        </span>
+                      )}
 
-                    {cell && (
-                      <span className="pointer-events-none absolute inset-[8%] flex items-center justify-center">
-                        <ChessPieceSvg
-                          type={cell.type}
-                          color={cell.color}
-                          className={`w-full h-full transition-transform ${isSelected ? 'scale-105' : ''}`}
-                        />
-                      </span>
-                    )}
+                      {cell && (
+                        <span className="pointer-events-none absolute inset-[7%] flex items-center justify-center">
+                          <ChessPieceSvg
+                            type={cell.type}
+                            color={cell.color}
+                            className={`w-full h-full transition-transform ${isSelected ? 'scale-105' : ''}`}
+                          />
+                        </span>
+                      )}
 
-                    {isTarget && !cell && (
-                      <span className="pointer-events-none w-3.5 h-3.5 rounded-full bg-[#171717]/35 border border-white/40" />
-                    )}
-                    {isTarget && cell && (
-                      <span className="pointer-events-none absolute inset-1 rounded-full border-[3px] border-[#FF70A6]" />
-                    )}
-                  </button>
-                );
-              }),
-            )}
+                      {isTarget && !cell && (
+                        <span className="pointer-events-none w-3.5 h-3.5 md:w-4 md:h-4 rounded-full bg-[#171717]/40 border-2 border-[#FFFDF5]/80" />
+                      )}
+                      {isTarget && cell && (
+                        <span className="pointer-events-none absolute inset-1 rounded-full border-[3px] border-[#171717] bg-[#FFE14D]/35" />
+                      )}
+                    </button>
+                  );
+                }),
+              )}
+            </div>
           </div>
 
           {status === 'PAUSED' && !isGameOver && (
@@ -795,7 +873,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
             <>
               <button
                 onClick={handleUndo}
-                disabled={fenStack.length <= 1 || isGameOver || status === 'PAUSED'}
+                disabled={!canUndo}
                 className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
               >
                 <Undo2 className="w-3.5 h-3.5" /> Undo
@@ -818,7 +896,19 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
               <button
                 onClick={() =>
                   onSaveSnapshot(
-                    { fen, fenStack, history, whiteClock, blackClock, baseClockSec, lastMove, mode, engineId },
+                    {
+                      fen,
+                      fenStack,
+                      history,
+                      whiteClock,
+                      blackClock,
+                      baseClockSec,
+                      lastMove,
+                      mode,
+                      engineId,
+                      playerColorChoice,
+                      humanColor,
+                    },
                     history.length * 15,
                     `${history.length} moves played`,
                   )
@@ -847,7 +937,7 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
         </div>
       </div>
 
-      <div className="w-full lg:w-64 nb-card p-4 space-y-3">
+      <div className="w-full lg:w-72 nb-card p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h4 className="font-display text-sm">MOVE HISTORY</h4>
           <span className="font-mono text-[11px] font-bold text-neutral-500">{history.length} ply</span>

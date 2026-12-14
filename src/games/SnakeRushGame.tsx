@@ -5,7 +5,7 @@ import { soundFx } from '../sdk/soundFx';
 
 type Point = { x: number; y: number };
 const GRID = 20;
-const CELL = 20;
+const CELL = 28;
 
 export const SnakeRushGame: React.FC<GameComponentProps> = ({
   metadata,
@@ -27,6 +27,7 @@ export const SnakeRushGame: React.FC<GameComponentProps> = ({
   const nextDirRef = useRef<Point>({ x: 1, y: 0 });
   const foodRef = useRef<Point>({ x: 15, y: 10 });
   const scoreRef = useRef(0);
+  const tickRef = useRef(0);
   const statusRef = useRef<GameLifecycleStatus>('IDLE');
   const startTimeRef = useRef<number>(Date.now());
 
@@ -66,22 +67,142 @@ export const SnakeRushGame: React.FC<GameComponentProps> = ({
       ctx.stroke();
     }
 
-    // Food
+    // Food (Neobrutalist golden apple with leaf)
     const f = foodRef.current;
+    const fx = f.x * CELL + CELL / 2;
+    const fy = f.y * CELL + CELL / 2 + 1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(fx, fy, CELL * 0.36, 0, Math.PI * 2);
     ctx.fillStyle = '#FFE14D';
-    ctx.fillRect(f.x * CELL + 2, f.y * CELL + 2, CELL - 4, CELL - 4);
+    ctx.fill();
+    ctx.lineWidth = 1.8;
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(f.x * CELL + 2, f.y * CELL + 2, CELL - 4, CELL - 4);
+    ctx.stroke();
+    // Tiny green leaf on top
+    ctx.beginPath();
+    ctx.ellipse(fx + CELL * 0.1, fy - CELL * 0.36, CELL * 0.16, CELL * 0.09, -0.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#6EE7B7';
+    ctx.fill();
+    ctx.restore();
 
-    // Snake
-    snakeRef.current.forEach((seg, idx) => {
-      ctx.fillStyle = idx === 0 ? '#FF70A6' : '#B7F7A8';
-      ctx.fillRect(seg.x * CELL + 1.5, seg.y * CELL + 1.5, CELL - 3, CELL - 3);
-      ctx.strokeStyle = '#171717';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(seg.x * CELL + 1.5, seg.y * CELL + 1.5, CELL - 3, CELL - 3);
-    });
+    const snake = snakeRef.current;
+
+    // Draw body & tail from tail toward neck so head layers cleanly on top
+    for (let idx = snake.length - 1; idx >= 1; idx--) {
+      const seg = snake[idx];
+      const cx = seg.x * CELL + CELL / 2;
+      const cy = seg.y * CELL + CELL / 2;
+      const isTail = idx === snake.length - 1;
+
+      if (isTail && snake.length > 1) {
+        const prev = snake[idx - 1];
+        const angle = Math.atan2(prev.y - seg.y, prev.x - seg.x);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(-CELL * 0.44, 0);
+        ctx.quadraticCurveTo(-CELL * 0.05, -CELL * 0.34, CELL * 0.44, -CELL * 0.34);
+        ctx.lineTo(CELL * 0.44, CELL * 0.34);
+        ctx.quadraticCurveTo(-CELL * 0.05, CELL * 0.34, -CELL * 0.44, 0);
+        ctx.closePath();
+        ctx.fillStyle = '#7CE86B';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#111111';
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        const r = CELL * 0.42;
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(cx - r, cy - r, r * 2, r * 2, CELL * 0.25);
+        ctx.fillStyle = idx % 2 === 0 ? '#9CF58B' : '#7CE86B';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#111111';
+        ctx.stroke();
+
+        // Subtle dorsal diamond/scale stripe
+        ctx.fillStyle = '#49B843';
+        ctx.beginPath();
+        ctx.arc(cx, cy, CELL * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Snake Head (stylized viper/serpent head oriented to movement direction)
+    if (snake.length > 0) {
+      const head = snake[0];
+      const hx = head.x * CELL + CELL / 2;
+      const hy = head.y * CELL + CELL / 2;
+      const dir = dirRef.current;
+      const angle = Math.atan2(dir.y, dir.x);
+      const tongueExtend = (tickRef.current % 4 < 2 ? 0.35 : 0.22) * CELL;
+
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(angle);
+
+      // Animated forked tongue sticking out the front snout
+      ctx.strokeStyle = '#FF5C8D';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(CELL * 0.42, 0);
+      ctx.lineTo(CELL * 0.42 + tongueExtend, 0);
+      ctx.lineTo(CELL * 0.42 + tongueExtend + CELL * 0.13, -CELL * 0.12);
+      ctx.moveTo(CELL * 0.42 + tongueExtend, 0);
+      ctx.lineTo(CELL * 0.42 + tongueExtend + CELL * 0.13, CELL * 0.12);
+      ctx.stroke();
+
+      // Tapered serpent head silhouette (wider jaw/cheeks at back, tapered rounded snout at front)
+      ctx.beginPath();
+      ctx.moveTo(CELL * 0.5, 0); // Snout tip
+      ctx.bezierCurveTo(CELL * 0.5, -CELL * 0.34, CELL * 0.08, -CELL * 0.48, -CELL * 0.28, -CELL * 0.46);
+      ctx.quadraticCurveTo(-CELL * 0.48, -CELL * 0.42, -CELL * 0.46, 0);
+      ctx.quadraticCurveTo(-CELL * 0.48, CELL * 0.42, -CELL * 0.28, CELL * 0.46);
+      ctx.bezierCurveTo(CELL * 0.08, CELL * 0.48, CELL * 0.5, CELL * 0.34, CELL * 0.5, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#5FD857';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#111111';
+      ctx.stroke();
+
+      // Head crest highlight
+      ctx.beginPath();
+      ctx.ellipse(-CELL * 0.12, 0, CELL * 0.22, CELL * 0.14, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#A8FA9B';
+      ctx.fill();
+
+      // Eyes (top & bottom relative to forward heading) with fierce vertical-ish pupils
+      for (const eyeY of [-CELL * 0.25, CELL * 0.25]) {
+        ctx.beginPath();
+        ctx.ellipse(CELL * 0.04, eyeY, CELL * 0.155, CELL * 0.125, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFE14D';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#111111';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.ellipse(CELL * 0.08, eyeY, CELL * 0.065, CELL * 0.095, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#111111';
+        ctx.fill();
+      }
+
+      // Snout nostrils
+      ctx.fillStyle = '#111111';
+      ctx.beginPath();
+      ctx.arc(CELL * 0.34, -CELL * 0.09, CELL * 0.045, 0, Math.PI * 2);
+      ctx.arc(CELL * 0.34, CELL * 0.09, CELL * 0.045, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
   }, []);
 
   const resetAndStart = useCallback(() => {
@@ -189,6 +310,7 @@ export const SnakeRushGame: React.FC<GameComponentProps> = ({
         nextSnake.pop();
       }
       snakeRef.current = nextSnake;
+      tickRef.current += 1;
       draw();
     }, speedMs);
 
@@ -196,19 +318,19 @@ export const SnakeRushGame: React.FC<GameComponentProps> = ({
   }, [status, score, draw, onMatchFinish, onScoreUpdate]);
 
   return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="flex w-full max-w-[420px] items-center justify-between bg-[#FFFDF5] nb-border-2 px-4 py-2 font-mono text-sm">
+    <div className="w-full flex flex-col items-center gap-4">
+      <div className="flex w-full max-w-[380px] sm:max-w-[480px] md:max-w-[540px] lg:max-w-[580px] items-center justify-between bg-[#FFFDF5] nb-border-2 px-4 py-2.5 font-mono text-sm md:text-base">
         <span>SCORE: <strong className="tabular-nums">{score}</strong></span>
         <span>BEST: <strong className="tabular-nums">{bestScore}</strong></span>
         <span>SPEED: <strong className="tabular-nums">{1 + Math.floor(score / 20)}x</strong></span>
       </div>
 
-      <div className="relative nb-border nb-shadow bg-[#171717]">
+      <div className="relative nb-border nb-shadow bg-[#171717] w-full max-w-[380px] sm:max-w-[480px] md:max-w-[540px] lg:max-w-[580px]">
         <canvas
           ref={canvasRef}
           width={GRID * CELL}
           height={GRID * CELL}
-          className="block max-w-full h-auto"
+          className="block w-full h-auto"
         />
         {status !== 'PLAYING' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#171717]/85 p-6 text-center text-white">

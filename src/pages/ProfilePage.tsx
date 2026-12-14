@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, Play, Save, UserCheck } from 'lucide-react';
+import { Award, Play, Save, Settings, UserCheck } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db as firestore } from '../lib/firebase';
 import { getGameBySlug } from '../games/catalog';
@@ -89,6 +89,9 @@ export const ProfilePage: React.FC = () => {
         <div className="flex flex-wrap gap-3">
           <Link to="/achievements" className="nb-btn bg-[#FFE14D] px-4 py-2 text-sm font-bold flex items-center gap-1.5">
             <Award className="w-4 h-4" /> Achievements
+          </Link>
+          <Link to="/settings" className="nb-btn bg-white px-4 py-2 text-sm font-bold flex items-center gap-1.5">
+            <Settings className="w-4 h-4" /> Settings
           </Link>
           <Link to="/auth" className="nb-btn bg-[#B7F7A8] px-4 py-2 text-sm font-bold flex items-center gap-1.5">
             <UserCheck className="w-4 h-4" /> {user ? 'Manage Account' : 'Upgrade to Cloud Account'}

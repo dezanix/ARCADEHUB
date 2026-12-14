@@ -145,16 +145,18 @@ export const GameArenaPage: React.FC = () => {
         </div>
       )}
 
-      <div className="nb-card p-4 sm:p-8 bg-white flex flex-col items-center">
+      <div className="nb-card p-4 sm:p-6 lg:p-8 bg-white flex flex-col items-center w-full">
         {saveLoaded ? (
-          <GameComponent
-            metadata={game}
-            savedState={savedPayload}
-            onRegisterSdk={handleRegisterSdk}
-            onScoreUpdate={setLiveScore}
-            onSaveSnapshot={handleSaveSnapshot}
-            onMatchFinish={handleMatchFinish}
-          />
+          <div className="w-full flex flex-col items-center">
+            <GameComponent
+              metadata={game}
+              savedState={savedPayload}
+              onRegisterSdk={handleRegisterSdk}
+              onScoreUpdate={setLiveScore}
+              onSaveSnapshot={handleSaveSnapshot}
+              onMatchFinish={handleMatchFinish}
+            />
+          </div>
         ) : (
           <div className="py-16 font-mono text-sm">Loading local save state...</div>
         )}

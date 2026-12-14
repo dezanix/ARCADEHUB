@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppLayout } from './components/AppLayout';
+import { applyCursorTheme, getSavedCursorTheme } from './lib/customCursor';
 import { useArcadeStore } from './store/useArcadeStore';
 
 import { HomePage } from './pages/HomePage';
@@ -35,6 +36,7 @@ const queryClient = new QueryClient({
 function AppBoot({ children }: { children: React.ReactNode }) {
   const initializeApp = useArcadeStore((s) => s.initializeApp);
   useEffect(() => {
+    applyCursorTheme(getSavedCursorTheme());
     initializeApp();
   }, [initializeApp]);
   return <>{children}</>;

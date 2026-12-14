@@ -415,7 +415,7 @@ export const SudokuMasterGame: React.FC<GameComponentProps> = ({
   const selectedValue = selected ? initialData.board[selected[0]][selected[1]] : 0;
 
   return (
-    <div className="flex flex-col items-center gap-3.5">
+    <div className="w-full flex flex-col items-center gap-4">
       <div className="flex flex-wrap items-center justify-center gap-2">
         {(['easy', 'medium', 'hard'] as const).map((d) => (
           <button
@@ -472,12 +472,12 @@ export const SudokuMasterGame: React.FC<GameComponentProps> = ({
                 key={`${r}-${c}`}
                 onClick={() => setSelected([r, c])}
                 aria-label={`Row ${r + 1} Column ${c + 1}${val > 0 ? ` value ${val}` : ''}`}
-                className={`w-9 h-9 sm:w-11 sm:h-11 flex items-center justify-center font-mono text-base sm:text-lg transition-colors ${borderRight} ${borderBottom} ${bgClass} ${textClass}`}
+                className={`w-9 h-9 sm:w-12 sm:h-12 md:w-14 md:h-14 lg:w-[60px] lg:h-[60px] flex items-center justify-center font-mono text-base sm:text-xl md:text-2xl transition-colors ${borderRight} ${borderBottom} ${bgClass} ${textClass}`}
               >
                 {val > 0 ? (
                   val
                 ) : initialData.notes[r][c].length > 0 ? (
-                  <div className="grid grid-cols-3 grid-rows-3 w-full h-full p-0.5 text-[8px] sm:text-[9px] leading-none font-mono">
+                  <div className="grid grid-cols-3 grid-rows-3 w-full h-full p-0.5 text-[8px] sm:text-[10px] md:text-[11px] leading-none font-mono">
                     {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((cand) => {
                       const hasCand = initialData.notes[r][c].includes(cand);
                       return (
@@ -517,7 +517,7 @@ export const SudokuMasterGame: React.FC<GameComponentProps> = ({
         )}
       </div>
 
-      <div className="flex flex-wrap justify-center gap-1.5 max-w-md">
+      <div className="flex flex-wrap justify-center gap-1.5 md:gap-2 max-w-md md:max-w-2xl">
         {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => {
           const remaining = Math.max(0, 9 - completedDigitCounts[n]);
           const isComplete = remaining === 0;
@@ -526,19 +526,19 @@ export const SudokuMasterGame: React.FC<GameComponentProps> = ({
               key={n}
               onClick={() => enterNumber(n)}
               disabled={isComplete || status !== 'PLAYING'}
-              className={`nb-btn w-10 h-12 flex flex-col items-center justify-center font-mono leading-none transition-opacity ${
+              className={`nb-btn w-10 h-12 md:w-12 md:h-14 flex flex-col items-center justify-center font-mono leading-none transition-opacity ${
                 isComplete ? 'bg-neutral-200 opacity-45' : selectedValue === n ? 'bg-[#B7F7A8]' : 'bg-white'
               }`}
             >
-              <span className="font-bold text-base">{n}</span>
-              <span className="text-[9px] text-neutral-500 mt-0.5">{remaining}</span>
+              <span className="font-bold text-base md:text-lg">{n}</span>
+              <span className="text-[9px] md:text-[10px] text-neutral-500 mt-0.5">{remaining}</span>
             </button>
           );
         })}
         <button
           onClick={() => enterNumber(0)}
           disabled={status !== 'PLAYING'}
-          className="nb-btn bg-[#FF70A6] px-3 h-12 font-mono text-xs font-bold disabled:opacity-45"
+          className="nb-btn bg-[#FF70A6] px-3 md:px-4 h-12 md:h-14 font-mono text-xs md:text-sm font-bold disabled:opacity-45"
         >
           CLR
         </button>

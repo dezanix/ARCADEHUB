@@ -342,15 +342,15 @@ export const SpaceBlasterGame: React.FC<GameComponentProps> = ({
   }, [status, draw, onMatchFinish, onScoreUpdate]);
 
   return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="flex w-full max-w-[460px] items-center justify-between bg-[#FFFDF5] nb-border-2 px-4 py-2 font-mono text-xs sm:text-sm">
+    <div className="w-full flex flex-col items-center gap-4">
+      <div className="flex w-full max-w-[440px] sm:max-w-[500px] md:max-w-[540px] lg:max-w-[580px] items-center justify-between bg-[#FFFDF5] nb-border-2 px-4 py-2.5 font-mono text-xs sm:text-sm md:text-base">
         <span>SCORE: <strong className="tabular-nums">{hud.score}</strong></span>
         <span>WAVE: <strong className="tabular-nums">{hud.wave}</strong></span>
         <span>LIVES: <strong className="tabular-nums">{hud.lives}</strong></span>
         <span>{hud.shield ? 'SHIELD' : hud.dual ? 'DUAL' : 'STD'}</span>
       </div>
 
-      <div className="relative nb-border nb-shadow bg-[#171717] w-full max-w-[460px]">
+      <div className="relative nb-border nb-shadow bg-[#171717] w-full max-w-[440px] sm:max-w-[500px] md:max-w-[540px] lg:max-w-[580px]">
         <canvas ref={canvasRef} width={W} height={H} className="block w-full h-auto" />
         {status !== 'PLAYING' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#171717]/85 p-6 text-center text-white">

@@ -162,8 +162,8 @@ export const NumberMergeGame: React.FC<GameComponentProps> = ({
   }, [applyMove]);
 
   return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="flex w-full max-w-[340px] items-center justify-between nb-border-2 bg-[#FFFDF5] px-4 py-2 font-mono text-sm">
+    <div className="w-full flex flex-col items-center gap-4">
+      <div className="flex w-full max-w-[340px] sm:max-w-[400px] md:max-w-[464px] lg:max-w-[512px] items-center justify-between nb-border-2 bg-[#FFFDF5] px-4 py-2.5 font-mono text-sm md:text-base">
         <span>SCORE: <strong className="tabular-nums">{score}</strong></span>
         <span>MAX TILE: <strong className="tabular-nums">{Math.max(...grid.flat())}</strong></span>
       </div>
@@ -182,12 +182,12 @@ export const NumberMergeGame: React.FC<GameComponentProps> = ({
             applyMove(dy > 0 ? 'down' : 'up');
           }
         }}
-        className="relative grid grid-cols-4 gap-2.5 bg-[#171717] p-3 nb-border nb-shadow-lg touch-none"
+        className="relative grid grid-cols-4 gap-2.5 md:gap-3 bg-[#171717] p-3 md:p-4 nb-border nb-shadow-lg touch-none"
       >
         {grid.flat().map((val, idx) => (
           <div
             key={idx}
-            className={`w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center font-display text-xl sm:text-2xl nb-border-2 tabular-nums ${tileColor(
+            className={`w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24 lg:w-28 lg:h-28 flex items-center justify-center font-display text-xl sm:text-2xl md:text-3xl lg:text-4xl nb-border-2 tabular-nums ${tileColor(
               val,
             )}`}
           >

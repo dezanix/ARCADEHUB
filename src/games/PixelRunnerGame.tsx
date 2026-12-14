@@ -253,14 +253,14 @@ export const PixelRunnerGame: React.FC<GameComponentProps> = ({
   }, [status, draw, onMatchFinish, onScoreUpdate]);
 
   return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="flex w-full max-w-[600px] items-center justify-between nb-border-2 bg-[#FFFDF5] px-4 py-2 font-mono text-sm">
+    <div className="w-full flex flex-col items-center gap-4">
+      <div className="flex w-full max-w-[600px] md:max-w-[740px] lg:max-w-[880px] items-center justify-between nb-border-2 bg-[#FFFDF5] px-4 py-2.5 font-mono text-sm md:text-base">
         <span>SCORE: <strong className="tabular-nums">{hud.score}</strong></span>
         <span>COINS: <strong className="tabular-nums">{hud.coins}</strong></span>
         <span>MULT: <strong className="tabular-nums">{hud.multiplier}x</strong></span>
       </div>
 
-      <div className="relative nb-border nb-shadow w-full max-w-[600px]">
+      <div className="relative nb-border nb-shadow w-full max-w-[600px] md:max-w-[740px] lg:max-w-[880px]">
         <canvas ref={canvasRef} width={W} height={H} className="block w-full h-auto" />
         {status !== 'PLAYING' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#171717]/85 p-6 text-center text-white">

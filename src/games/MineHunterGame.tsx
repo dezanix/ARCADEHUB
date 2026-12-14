@@ -182,8 +182,15 @@ export const MineHunterGame: React.FC<GameComponentProps> = ({
     setGrid(next);
   };
 
+  const cellSizeClass =
+    difficulty === 'easy'
+      ? 'w-9 h-9 sm:w-12 sm:h-12 md:w-14 md:h-14 lg:w-[60px] lg:h-[60px] text-sm sm:text-base md:text-lg'
+      : difficulty === 'medium'
+        ? 'w-8 h-8 sm:w-10 sm:h-10 md:w-12 md:h-12 lg:w-[52px] lg:h-[52px] text-xs sm:text-base md:text-lg'
+        : 'w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 lg:w-11 lg:h-11 text-xs sm:text-sm md:text-base';
+
   return (
-    <div className="flex flex-col items-center gap-4">
+    <div className="w-full flex flex-col items-center gap-4">
       <div className="flex flex-wrap items-center justify-center gap-2">
         {(['easy', 'medium', 'hard'] as const).map((d) => (
           <button
@@ -206,7 +213,7 @@ export const MineHunterGame: React.FC<GameComponentProps> = ({
         </button>
       </div>
 
-      <div className="flex w-full max-w-md items-center justify-between nb-border-2 bg-[#FFFDF5] px-4 py-2 font-mono text-sm">
+      <div className="flex w-full max-w-md md:max-w-xl items-center justify-between nb-border-2 bg-[#FFFDF5] px-4 py-2.5 font-mono text-sm md:text-base">
         <span>MINES: <strong className="tabular-nums">{cfg.mines - flagCount}</strong></span>
         <span className="font-bold">
           {outcome === 'won' ? 'BOARD CLEARED!' : outcome === 'lost' ? 'BOOM!' : 'FIRST CLICK SAFE'}
@@ -214,7 +221,7 @@ export const MineHunterGame: React.FC<GameComponentProps> = ({
       </div>
 
       <div
-        className="grid gap-1 bg-[#171717] p-2 nb-border nb-shadow-lg"
+        className="grid gap-1 md:gap-1.5 bg-[#171717] p-2 md:p-3 nb-border nb-shadow-lg"
         style={{ gridTemplateColumns: `repeat(${cfg.cols}, minmax(0, 1fr))` }}
       >
         {grid.map((row, r) =>
@@ -226,7 +233,7 @@ export const MineHunterGame: React.FC<GameComponentProps> = ({
                 e.preventDefault();
                 toggleFlag(r, c);
               }}
-              className={`w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center font-mono text-xs sm:text-sm font-bold border border-[#171717] ${
+              className={`${cellSizeClass} flex items-center justify-center font-mono font-bold border border-[#171717] ${
                 cell.revealed
                   ? cell.mine
                     ? 'bg-[#FF70A6]'

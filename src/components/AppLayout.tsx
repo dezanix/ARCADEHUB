@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import { RefreshCw, Settings, Wifi, WifiOff } from 'lucide-react';
 import { useArcadeStore } from '../store/useArcadeStore';
 
 export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -35,8 +35,16 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
             <NavLink to="/profile" className={navLinkClass}>Profile</NavLink>
           </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <div className="shrink-0">
+          {/* Zone 3: Settings icon + primary Play Now action */}
+          <div className="shrink-0 flex items-center gap-2">
+            <Link
+              to="/settings"
+              aria-label="Settings"
+              title="Settings"
+              className="nb-btn bg-white text-[#171717] p-2 inline-flex items-center justify-center"
+            >
+              <Settings className="w-4 h-4" />
+            </Link>
             <Link
               to="/play/snake-rush"
               className="nb-btn bg-[#171717] text-white px-4 py-2 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 inline-block"
@@ -80,6 +88,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
         <NavLink to="/multiplayer" className={navLinkClass}>Multiplayer</NavLink>
         <NavLink to="/leaderboards" className={navLinkClass}>Leaderboards</NavLink>
         <NavLink to="/profile" className={navLinkClass}>Profile</NavLink>
+        <NavLink to="/settings" className={navLinkClass}>Settings</NavLink>
       </nav>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8">

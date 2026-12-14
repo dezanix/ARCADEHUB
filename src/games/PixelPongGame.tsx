@@ -293,7 +293,7 @@ export const PixelPongGame: React.FC<GameComponentProps> = ({
   }, [status, countdown, mode, multiplayer, draw, onMatchFinish, onScoreUpdate]);
 
   return (
-    <div className="flex flex-col items-center gap-4">
+    <div className="w-full flex flex-col items-center gap-4">
       {!multiplayer && (
         <div className="flex gap-2">
           <button
@@ -319,15 +319,15 @@ export const PixelPongGame: React.FC<GameComponentProps> = ({
         </div>
       )}
 
-      <div className="flex w-full max-w-[600px] items-center justify-between bg-[#FFFDF5] nb-border-2 px-4 py-2 font-mono text-sm">
-        <span>P1: <strong className="tabular-nums text-lg">{scores.p1}</strong></span>
-        <span className="text-xs text-neutral-600">
+      <div className="flex w-full max-w-[600px] md:max-w-[740px] lg:max-w-[840px] items-center justify-between bg-[#FFFDF5] nb-border-2 px-4 py-2.5 font-mono text-sm md:text-base">
+        <span>P1: <strong className="tabular-nums text-lg md:text-xl">{scores.p1}</strong></span>
+        <span className="text-xs md:text-sm text-neutral-600">
           {multiplayer ? `ONLINE 1v1 vs ${multiplayer.opponentName}` : `FIRST TO ${WIN_SCORE}`}
         </span>
-        <span>{mode === 'ai' && !multiplayer ? 'CPU' : 'P2'}: <strong className="tabular-nums text-lg">{scores.p2}</strong></span>
+        <span>{mode === 'ai' && !multiplayer ? 'CPU' : 'P2'}: <strong className="tabular-nums text-lg md:text-xl">{scores.p2}</strong></span>
       </div>
 
-      <div className="relative nb-border nb-shadow bg-[#171717] w-full max-w-[600px]">
+      <div className="relative nb-border nb-shadow bg-[#171717] w-full max-w-[600px] md:max-w-[740px] lg:max-w-[840px]">
         <canvas
           ref={canvasRef}
           width={W}

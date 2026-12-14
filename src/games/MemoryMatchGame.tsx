@@ -111,9 +111,15 @@ export const MemoryMatchGame: React.FC<GameComponentProps> = ({
   };
 
   const cols = pairs === 18 ? 6 : pairs === 10 ? 5 : 4;
+  const cardSizeClass =
+    pairs === 18
+      ? 'w-12 h-14 sm:w-16 sm:h-[72px] md:w-20 md:h-[88px] lg:w-[88px] lg:h-[96px] text-xl sm:text-2xl md:text-3xl'
+      : pairs === 10
+        ? 'w-14 h-16 sm:w-20 sm:h-24 md:w-24 md:h-28 lg:w-28 lg:h-32 text-2xl md:text-3xl lg:text-4xl'
+        : 'w-16 h-20 sm:w-24 sm:h-28 md:w-28 md:h-32 lg:w-32 lg:h-36 text-2xl sm:text-3xl md:text-4xl';
 
   return (
-    <div className="flex flex-col items-center gap-4">
+    <div className="w-full flex flex-col items-center gap-4">
       <div className="flex flex-wrap justify-center gap-2">
         {([8, 10, 18] as const).map((p) => (
           <button
@@ -126,21 +132,21 @@ export const MemoryMatchGame: React.FC<GameComponentProps> = ({
         ))}
       </div>
 
-      <div className="flex w-full max-w-md items-center justify-between nb-border-2 bg-[#FFFDF5] px-4 py-2 font-mono text-sm">
+      <div className="flex w-full max-w-md md:max-w-xl items-center justify-between nb-border-2 bg-[#FFFDF5] px-4 py-2.5 font-mono text-sm md:text-base">
         <span>MOVES: <strong className="tabular-nums">{moves}</strong></span>
         <span>TIME: <strong className="tabular-nums">{elapsed}s</strong></span>
         <span>MATCHED: <strong className="tabular-nums">{cards.filter((c) => c.matched).length / 2}/{pairs}</strong></span>
       </div>
 
       <div
-        className="grid gap-2.5 bg-[#171717] p-3 nb-border nb-shadow-lg"
+        className="grid gap-2.5 md:gap-3 bg-[#171717] p-3 md:p-4 nb-border nb-shadow-lg"
         style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
       >
         {cards.map((card, idx) => (
           <button
             key={card.id}
             onClick={() => handleCardClick(idx)}
-            className={`w-14 h-16 sm:w-16 sm:h-20 flex items-center justify-center font-display text-2xl nb-border-2 transition-colors ${
+            className={`${cardSizeClass} flex items-center justify-center font-display nb-border-2 transition-colors ${
               card.matched
                 ? 'bg-[#B7F7A8]'
                 : card.flipped
