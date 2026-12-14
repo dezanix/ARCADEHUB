@@ -1,0 +1,159 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'username', 'avatarColor', 'xp', 'level', 'gamesPlayed', 'wins', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'avatarColor', 'xp', 'level', 'gamesPlayed', 'wins', 'favorites', 'createdAt', 'updatedAt']) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 32 &&
+        data.avatarColor is string && data.avatarColor.size() <= 16 &&
+        data.xp is number && data.xp >= 0 &&
+        data.level is number && data.level >= 1 &&
+        data.gamesPlayed is number && data.gamesPlayed >= 0 &&
+        data.wins is number && data.wins >= 0 &&
+        (!('favorites' in data) || (data.favorites is list && data.favorites.size() <= 50)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPrivateInfo(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'migratedGuestId', 'updatedAt']) &&
+        data.uid == uid &&
+        data.email is string && data.email.size() <= 254 &&
+        (!('migratedGuestId' in data) || (data.migratedGuestId is string && data.migratedGuestId.size() <= 128)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidGameSave(data, uid, saveId) {
+      return data.keys().hasAll(['id', 'userId', 'gameId', 'schemaVersion', 'score', 'payload', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'gameId', 'schemaVersion', 'score', 'label', 'payload', 'createdAt', 'updatedAt']) &&
+        data.id == saveId &&
+        data.userId == uid &&
+        data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 64 &&
+        data.schemaVersion is number && data.schemaVersion >= 1 &&
+        data.score is number && data.score >= 0 &&
+        (!('label' in data) || (data.label is string && data.label.size() <= 120)) &&
+        data.payload is map &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidLeaderboardScore(data, scoreId) {
+      return data.keys().hasAll(['id', 'userId', 'username', 'gameId', 'score', 'verified', 'mode', 'idempotencyKey', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'username', 'gameId', 'score', 'verified', 'mode', 'idempotencyKey', 'createdAt']) &&
+        data.id == scoreId &&
+        data.userId == request.auth.uid &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 32 &&
+        data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 64 &&
+        data.score is number && data.score >= 0 &&
+        data.verified == false &&
+        data.mode is string && data.mode.size() <= 32 &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidFriendship(data, friendshipId) {
+      return data.keys().hasAll(['id', 'requesterId', 'recipientId', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'requesterId', 'requesterName', 'recipientId', 'recipientName', 'status', 'createdAt', 'updatedAt']) &&
+        data.id == friendshipId &&
+        isValidId(data.requesterId) &&
+        isValidId(data.recipientId) &&
+        data.requesterId != data.recipientId &&
+        (!('requesterName' in data) || (data.requesterName is string && data.requesterName.size() <= 32)) &&
+        (!('recipientName' in data) || (data.recipientName is string && data.recipientName.size() <= 32)) &&
+        data.status in ['pending', 'accepted'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    // Public Player Profiles (no PII email here)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatarColor', 'xp', 'level', 'gamesPlayed', 'wins', 'favorites', 'updatedAt']);
+      allow delete: if false;
+
+      // Strictly isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create, update: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isValidPrivateInfo(incoming(), userId);
+        allow list, delete: if false;
+      }
+
+      // Per-user cloud game saves
+      match /saves/{saveId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(saveId) && isOwner(userId) && isValidGameSave(incoming(), userId, saveId);
+        allow update: if isValidId(userId) && isValidId(saveId) && isOwner(userId) && isValidGameSave(incoming(), userId, saveId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['score', 'label', 'schemaVersion', 'payload', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(saveId) && isOwner(userId);
+      }
+    }
+
+    // Leaderboards (verified flag cannot be forged by client)
+    match /scores/{scoreId} {
+      allow get: if isValidId(scoreId);
+      allow list: if resource.data.verified == true || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(scoreId) && isVerifiedUser() && isValidLeaderboardScore(incoming(), scoreId);
+      allow update, delete: if false;
+    }
+
+    // Friendships (scoped strictly to requester and recipient)
+    match /friendships/{friendshipId} {
+      allow get: if isValidId(friendshipId) && isSignedIn() &&
+        (existing().requesterId == request.auth.uid || existing().recipientId == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (resource.data.requesterId == request.auth.uid || resource.data.recipientId == request.auth.uid);
+      allow create: if isValidId(friendshipId) && isVerifiedUser() &&
+        isValidFriendship(incoming(), friendshipId) &&
+        incoming().requesterId == request.auth.uid &&
+        incoming().status == 'pending';
+      allow update: if isValidId(friendshipId) && isVerifiedUser() &&
+        isValidFriendship(incoming(), friendshipId) &&
+        existing().status == 'pending' &&
+        existing().recipientId == request.auth.uid &&
+        incoming().status == 'accepted' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(friendshipId) && isVerifiedUser() &&
+        (existing().requesterId == request.auth.uid || existing().recipientId == request.auth.uid);
+    }
+  }
+}

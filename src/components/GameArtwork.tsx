@@ -1,0 +1,150 @@
+import React, { useState } from 'react';
+import { Gamepad2 } from 'lucide-react';
+import type { GameMetadata } from '../types/arcade';
+
+const BespokeSvgArt: React.FC<{ artKey: string; accent: string }> = ({ artKey, accent }) => {
+  switch (artKey) {
+    case 'tic-tac-toe':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#FFFDF5" />
+          <rect x="95" y="45" width="210" height="210" fill="#FFFFFF" stroke="#171717" strokeWidth="6" />
+          <line x1="165" y1="45" x2="165" y2="255" stroke="#171717" strokeWidth="6" />
+          <line x1="235" y1="45" x2="235" y2="255" stroke="#171717" strokeWidth="6" />
+          <line x1="95" y1="115" x2="305" y2="115" stroke="#171717" strokeWidth="6" />
+          <line x1="95" y1="185" x2="305" y2="185" stroke="#171717" strokeWidth="6" />
+          <path d="M112 62 L148 98 M148 62 L112 98" stroke="#FFE14D" strokeWidth="10" strokeLinecap="square" />
+          <path d="M182 132 L218 168 M218 132 L182 168" stroke="#171717" strokeWidth="10" strokeLinecap="square" />
+          <path d="M252 202 L288 238 M288 202 L252 238" stroke="#FFE14D" strokeWidth="10" strokeLinecap="square" />
+          <circle cx="270" cy="80" r="18" fill="none" stroke="#FF70A6" strokeWidth="10" />
+          <circle cx="130" cy="220" r="18" fill="none" stroke="#6685FF" strokeWidth="10" />
+          <line x1="108" y1="58" x2="292" y2="242" stroke="#B7F7A8" strokeWidth="8" />
+        </svg>
+      );
+    case 'pixel-runner':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#B7F7A8" />
+          <rect x="0" y="220" width="400" height="80" fill="#171717" />
+          <rect x="64" y="132" width="48" height="64" fill="#FFE14D" stroke="#171717" strokeWidth="6" />
+          <rect x="92" y="144" width="10" height="10" fill="#171717" />
+          <rect x="200" y="176" width="38" height="44" fill="#FF70A6" stroke="#171717" strokeWidth="6" />
+          <rect x="295" y="110" width="46" height="34" fill="#6685FF" stroke="#171717" strokeWidth="6" />
+          <circle cx="170" cy="112" r="16" fill="#FFE14D" stroke="#171717" strokeWidth="5" />
+          <circle cx="235" cy="96" r="16" fill="#FFE14D" stroke="#171717" strokeWidth="5" />
+        </svg>
+      );
+    case 'mine-hunter':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#FF70A6" />
+          <rect x="75" y="35" width="250" height="230" fill="#171717" />
+          <rect x="85" y="45" width="52" height="52" fill="#FFFDF5" stroke="#171717" strokeWidth="3" />
+          <rect x="142" y="45" width="52" height="52" fill="#B7F7A8" stroke="#171717" strokeWidth="3" />
+          <rect x="199" y="45" width="52" height="52" fill="#FFE14D" stroke="#171717" strokeWidth="3" />
+          <rect x="256" y="45" width="52" height="52" fill="#B7F7A8" stroke="#171717" strokeWidth="3" />
+          <rect x="85" y="102" width="52" height="52" fill="#FFFDF5" stroke="#171717" strokeWidth="3" />
+          <rect x="142" y="102" width="52" height="52" fill="#FF70A6" stroke="#171717" strokeWidth="3" />
+          <circle cx="168" cy="128" r="14" fill="#171717" />
+          <rect x="199" y="102" width="52" height="52" fill="#FFFDF5" stroke="#171717" strokeWidth="3" />
+          <rect x="256" y="102" width="52" height="52" fill="#B7F7A8" stroke="#171717" strokeWidth="3" />
+          <polygon points="215,56 238,68 215,80" fill="#171717" />
+          <line x1="215" y1="56" x2="215" y2="88" stroke="#171717" strokeWidth="4" />
+        </svg>
+      );
+    case 'number-merge':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#FFE14D" />
+          <rect x="85" y="35" width="230" height="230" fill="#171717" />
+          <rect x="98" y="48" width="96" height="96" fill="#FFFFFF" stroke="#171717" strokeWidth="4" />
+          <rect x="206" y="48" width="96" height="96" fill="#B7F7A8" stroke="#171717" strokeWidth="4" />
+          <rect x="98" y="156" width="96" height="96" fill="#FF70A6" stroke="#171717" strokeWidth="4" />
+          <rect x="206" y="156" width="96" height="96" fill="#6685FF" stroke="#171717" strokeWidth="4" />
+          <text x="146" y="106" textAnchor="middle" fontWeight="900" fontSize="34" fill="#171717">2</text>
+          <text x="254" y="106" textAnchor="middle" fontWeight="900" fontSize="34" fill="#171717">4</text>
+          <text x="146" y="214" textAnchor="middle" fontWeight="900" fontSize="34" fill="#171717">16</text>
+          <text x="254" y="214" textAnchor="middle" fontWeight="900" fontSize="30" fill="#FFFFFF">2048</text>
+        </svg>
+      );
+    case 'memory-match':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#FFFDF5" />
+          <rect x="65" y="45" width="110" height="145" fill="#6685FF" stroke="#171717" strokeWidth="6" />
+          <rect x="145" y="85" width="110" height="145" fill="#FF70A6" stroke="#171717" strokeWidth="6" />
+          <rect x="225" y="55" width="110" height="145" fill="#FFE14D" stroke="#171717" strokeWidth="6" />
+          <polygon points="280,95 305,127 280,159 255,127" fill="#171717" />
+          <circle cx="200" cy="157" r="22" fill="#B7F7A8" stroke="#171717" strokeWidth="5" />
+        </svg>
+      );
+    case 'brick-breaker':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#171717" />
+          <rect x="30" y="34" width="76" height="26" fill="#FF70A6" />
+          <rect x="116" y="34" width="76" height="26" fill="#FFE14D" />
+          <rect x="202" y="34" width="76" height="26" fill="#B7F7A8" />
+          <rect x="288" y="34" width="76" height="26" fill="#6685FF" />
+          <rect x="30" y="70" width="76" height="26" fill="#FFE14D" />
+          <rect x="202" y="70" width="76" height="26" fill="#FF70A6" />
+          <rect x="288" y="70" width="76" height="26" fill="#B7F7A8" />
+          <circle cx="170" cy="165" r="14" fill="#FFE14D" />
+          <rect x="135" y="242" width="130" height="22" fill="#6685FF" stroke="#FFFFFF" strokeWidth="4" />
+        </svg>
+      );
+    case 'sudoku-master':
+    default:
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill={accent || '#B7F7A8'} />
+          <rect x="85" y="35" width="230" height="230" fill="#FFFFFF" stroke="#171717" strokeWidth="6" />
+          <line x1="161" y1="35" x2="161" y2="265" stroke="#171717" strokeWidth="5" />
+          <line x1="238" y1="35" x2="238" y2="265" stroke="#171717" strokeWidth="5" />
+          <line x1="85" y1="111" x2="315" y2="111" stroke="#171717" strokeWidth="5" />
+          <line x1="85" y1="188" x2="315" y2="188" stroke="#171717" strokeWidth="5" />
+          <rect x="163" y="113" width="73" height="73" fill="#FFE14D" />
+          <text x="123" y="88" textAnchor="middle" fontWeight="900" fontSize="34" fill="#171717">9</text>
+          <text x="200" y="164" textAnchor="middle" fontWeight="900" fontSize="34" fill="#6685FF">5</text>
+          <text x="276" y="240" textAnchor="middle" fontWeight="900" fontSize="34" fill="#171717">3</text>
+        </svg>
+      );
+  }
+};
+
+export const GameArtwork: React.FC<{ game: GameMetadata; className?: string }> = ({
+  game,
+  className = '',
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (game.thumbnail && !imgFailed) {
+    return (
+      <img
+        src={game.thumbnail}
+        alt={`${game.title} cover art`}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className={`w-full h-full object-cover ${className}`}
+      />
+    );
+  }
+
+  if (game.bespokeArt) {
+    return (
+      <div className={`w-full h-full ${className}`}>
+        <BespokeSvgArt artKey={game.bespokeArt} accent={game.accentColor} />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`w-full h-full flex flex-col items-center justify-center p-4 ${className}`}
+      style={{ backgroundColor: game.accentColor }}
+    >
+      <Gamepad2 className="w-12 h-12 text-[#171717] mb-2" />
+      <span className="font-display text-lg text-[#171717] text-center">{game.title}</span>
+    </div>
+  );
+};

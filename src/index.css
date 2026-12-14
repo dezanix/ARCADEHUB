@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Archivo Black", "Impact", "Arial Black", sans-serif;
+  --font-sans: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  :root {
+    --nb-bg: #FFFDF5;
+    --nb-yellow: #FFE14D;
+    --nb-pink: #FF70A6;
+    --nb-blue: #6685FF;
+    --nb-green: #B7F7A8;
+    --nb-black: #171717;
+    --nb-white: #FFFFFF;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--nb-bg);
+    color: var(--nb-black);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.nb-border {
+  border: 3px solid #171717;
+}
+
+.nb-border-2 {
+  border: 2px solid #171717;
+}
+
+.nb-shadow {
+  box-shadow: 4px 4px 0px #171717;
+}
+
+.nb-shadow-sm {
+  box-shadow: 2px 2px 0px #171717;
+}
+
+.nb-shadow-lg {
+  box-shadow: 6px 6px 0px #171717;
+}
+
+.nb-card {
+  background-color: #FFFFFF;
+  border: 3px solid #171717;
+  box-shadow: 4px 4px 0px #171717;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nb-card-hover:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0px #171717;
+}
+
+.nb-btn {
+  border: 3px solid #171717;
+  box-shadow: 3px 3px 0px #171717;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 120ms ease;
+}
+
+.nb-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0px #171717;
+}
+
+.nb-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px #171717;
+}
+
+.nb-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: 1px 1px 0px #171717;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nb-card,
+  .nb-btn {
+    transition: none;
+  }
+}

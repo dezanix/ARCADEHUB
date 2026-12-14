@@ -1,0 +1,8 @@
+{
+  "name": "ARCADEHUB",
+  "description": "Play Anywhere. Compete Everywhere. Offline-first browser gaming ecosystem with 12 playable games, local saves, cloud sync, and real-time online multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
