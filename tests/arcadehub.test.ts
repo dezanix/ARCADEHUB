@@ -28,12 +28,24 @@ import {
 } from '../src/games/CrossMathGame';
 import {
   applyChessMove,
+  applyDotsOnlineMove,
+  applyMemoryFlip,
   applyTicTacToeMove,
   createInitialGameState,
   generateRoomCode,
+  getMaxPlayersForGame,
+  initializeRaceRun,
+  resolveMemoryMismatch,
+  sanitizeRoomStateForClient,
   stepPongPhysics,
+  submitCrossMathSolve,
+  submitSlidingSolve,
+  supportsMatchmaking,
+  type CrossMathRaceState,
   type GameRoom,
+  type MemoryMatchRoomState,
   type PongRoomState,
+  type SlidingPuzzleRaceState,
 } from '../src/multiplayer/roomEngine';
 
 describe('ARCADEHUB Game Catalog & SDK Registry', () => {
@@ -156,9 +168,17 @@ describe('Native Dots & Boxes and Cross Math Engines', () => {
 });
 
 describe('Server-Authoritative Multiplayer Engine', () => {
-  it('generates valid 6-character room codes', () => {
+  it('generates valid 6-character room codes and enforces room policy caps', () => {
     const code = generateRoomCode();
     expect(code).toMatch(/^[A-Z0-9]{6}$/);
+    expect(getMaxPlayersForGame('memory-match')).toBe(2);
+    expect(getMaxPlayersForGame('dots-and-boxes')).toBe(2);
+    expect(getMaxPlayersForGame('cross-math')).toBe(14);
+    expect(getMaxPlayersForGame('sliding-puzzle')).toBe(14);
+    expect(supportsMatchmaking('memory-match')).toBe(true);
+    expect(supportsMatchmaking('dots-and-boxes')).toBe(true);
+    expect(supportsMatchmaking('cross-math')).toBe(false);
+    expect(supportsMatchmaking('sliding-puzzle')).toBe(false);
   });
 
   it('validates turns and win detection in Tic-Tac-Toe', () => {
@@ -166,6 +186,7 @@ describe('Server-Authoritative Multiplayer Engine', () => {
       code: 'TEST01',
       gameId: 'tic-tac-toe',
       isPrivate: true,
+      maxPlayers: 2,
       status: 'active',
       countdown: 0,
       players: [
@@ -178,16 +199,12 @@ describe('Server-Authoritative Multiplayer Engine', () => {
       createdAt: Date.now(),
     };
 
-    // Guest cannot move first
     expect(applyTicTacToeMove(room, 'p2', 0).ok).toBe(false);
-    // Host moves X at 0, 1, 2
     expect(applyTicTacToeMove(room, 'p1', 0).ok).toBe(true);
     expect(applyTicTacToeMove(room, 'p2', 3).ok).toBe(true);
     expect(applyTicTacToeMove(room, 'p1', 1).ok).toBe(true);
     expect(applyTicTacToeMove(room, 'p2', 4).ok).toBe(true);
-    // Duplicate square rejected
     expect(applyTicTacToeMove(room, 'p1', 4).ok).toBe(false);
-    // Winning move
     expect(applyTicTacToeMove(room, 'p1', 2).ok).toBe(true);
     expect(room.status).toBe('finished');
     expect(room.winnerRole).toBe('host');
@@ -198,6 +215,7 @@ describe('Server-Authoritative Multiplayer Engine', () => {
       code: 'CHESS1',
       gameId: 'chess-arena',
       isPrivate: true,
+      maxPlayers: 2,
       status: 'active',
       countdown: 0,
       players: [
@@ -210,13 +228,9 @@ describe('Server-Authoritative Multiplayer Engine', () => {
       createdAt: Date.now(),
     };
 
-    // Illegal knight jump rejected
     expect(applyChessMove(room, 'w', 'e2', 'e5').ok).toBe(false);
-    // Black moving on White's turn rejected
     expect(applyChessMove(room, 'b', 'e7', 'e5').ok).toBe(false);
-    // Legal e2->e4 accepted
     expect(applyChessMove(room, 'w', 'e2', 'e4').ok).toBe(true);
-    // Legal e7->e5 accepted
     expect(applyChessMove(room, 'b', 'e7', 'e5').ok).toBe(true);
   });
 
@@ -225,6 +239,7 @@ describe('Server-Authoritative Multiplayer Engine', () => {
       code: 'PONG01',
       gameId: 'pixel-pong',
       isPrivate: false,
+      maxPlayers: 2,
       status: 'active',
       countdown: 0,
       players: [
@@ -243,6 +258,185 @@ describe('Server-Authoritative Multiplayer Engine', () => {
     stepPongPhysics(room);
     expect(s.p1Score).toBe(1);
     expect(s.ballX).toBe(300);
+  });
+
+  it('masks hidden cards, handles matches/mismatches, and enforces turns in 1v1 Memory Match', () => {
+    const room: GameRoom = {
+      code: 'MEM001',
+      gameId: 'memory-match',
+      isPrivate: false,
+      maxPlayers: 2,
+      status: 'active',
+      countdown: 0,
+      players: [
+        { playerId: 'h1', name: 'Host', role: 'host', ready: true, connected: true },
+        { playerId: 'g1', name: 'Guest', role: 'guest', ready: true, connected: true },
+      ],
+      winnerRole: null,
+      rematchVotes: [],
+      state: createInitialGameState('memory-match', { memoryPairs: 8 }),
+      createdAt: Date.now(),
+    };
+
+    const sanitized = sanitizeRoomStateForClient(room) as MemoryMatchRoomState;
+    expect(sanitized.cards.every((c) => c.symbol === '?')).toBe(true);
+
+    // Guest cannot move on Host turn
+    expect(applyMemoryFlip(room, 'g1', 0).ok).toBe(false);
+
+    const state = room.state as MemoryMatchRoomState;
+    const targetSymbol = state.cards[0].symbol;
+    const pairIdx = state.cards.findIndex((c, idx) => idx !== 0 && c.symbol === targetSymbol);
+    const mismatchIdx = state.cards.findIndex((c) => c.symbol !== targetSymbol);
+
+    expect(applyMemoryFlip(room, 'h1', 0).ok).toBe(true);
+    const matchRes = applyMemoryFlip(room, 'h1', pairIdx);
+    expect(matchRes.ok).toBe(true);
+    expect(matchRes.needsMismatchReset).toBe(false);
+    expect(state.hostPairs).toBe(1);
+    expect(state.turn).toBe('host'); // keeps turn on match
+
+    const mismatchSymbol = state.cards[mismatchIdx].symbol;
+    const nextIdx = state.cards.findIndex(
+      (c, i) => c.matchedBy === null && i !== mismatchIdx && c.symbol !== mismatchSymbol,
+    );
+    expect(applyMemoryFlip(room, 'h1', nextIdx).ok).toBe(true);
+    const misRes = applyMemoryFlip(room, 'h1', mismatchIdx);
+    expect(misRes.ok).toBe(true);
+    expect(misRes.needsMismatchReset).toBe(true);
+    expect(state.locked).toBe(true);
+
+    expect(resolveMemoryMismatch(room)).toBe(true);
+    expect(state.locked).toBe(false);
+    expect(state.turn).toBe('guest');
+  });
+
+  it('enforces turns and captures boxes in 1v1 Dots & Boxes', () => {
+    const room: GameRoom = {
+      code: 'DOT001',
+      gameId: 'dots-and-boxes',
+      isPrivate: true,
+      maxPlayers: 2,
+      status: 'active',
+      countdown: 0,
+      players: [
+        { playerId: 'h1', name: 'Host', role: 'host', ready: true, connected: true },
+        { playerId: 'g1', name: 'Guest', role: 'guest', ready: true, connected: true },
+      ],
+      winnerRole: null,
+      rematchVotes: [],
+      state: createInitialGameState('dots-and-boxes', { dotsSize: 4 }),
+      createdAt: Date.now(),
+    };
+
+    expect(applyDotsOnlineMove(room, 'g1', { orientation: 'h', r: 0, c: 0 }).ok).toBe(false);
+    expect(applyDotsOnlineMove(room, 'h1', { orientation: 'h', r: 0, c: 0 }).ok).toBe(true);
+    expect(applyDotsOnlineMove(room, 'g1', { orientation: 'v', r: 0, c: 0 }).ok).toBe(true);
+    expect(applyDotsOnlineMove(room, 'h1', { orientation: 'v', r: 0, c: 1 }).ok).toBe(true);
+    // Guest closes box [0,0] and keeps turn
+    expect(applyDotsOnlineMove(room, 'g1', { orientation: 'h', r: 1, c: 0 }).ok).toBe(true);
+    const ds = room.state as { turn: number; p2Score: number };
+    expect(ds.p2Score).toBe(1);
+    expect(ds.turn).toBe(2);
+  });
+
+  it('strips Cross Math solutions, ranks 1st/2nd, and marks the last unsolved racer LOST', () => {
+    const room: GameRoom = {
+      code: 'MATH14',
+      gameId: 'cross-math',
+      isPrivate: true,
+      maxPlayers: 14,
+      status: 'active',
+      countdown: 0,
+      players: [
+        { playerId: 'p1', name: 'Racer 1', role: 'host', ready: true, connected: true },
+        { playerId: 'p2', name: 'Racer 2', role: 'guest', ready: true, connected: true },
+        { playerId: 'p3', name: 'Racer 3', role: 'guest', ready: true, connected: true },
+      ],
+      winnerRole: null,
+      rematchVotes: [],
+      state: createInitialGameState('cross-math', { crossDifficulty: 'easy' }),
+      createdAt: Date.now(),
+    };
+    initializeRaceRun(room);
+
+    // Client payload strips hidden solution digits
+    const clientState = sanitizeRoomStateForClient(room) as CrossMathRaceState;
+    for (const row of clientState.puzzle.grid) {
+      for (const cell of row) {
+        if (cell?.kind === 'input') {
+          expect(cell.solution).toBe(-1);
+        }
+      }
+    }
+
+    const serverState = room.state as CrossMathRaceState;
+    const validPlacements: { r: number; c: number; value: number }[] = [];
+    for (let r = 0; r < serverState.puzzle.rows; r++) {
+      for (let c = 0; c < serverState.puzzle.cols; c++) {
+        const cell = serverState.puzzle.grid[r][c];
+        if (cell?.kind === 'input') {
+          validPlacements.push({ r, c, value: cell.solution });
+        }
+      }
+    }
+
+    // Tampered placement rejected
+    const badPlacements = validPlacements.map((p, idx) => (idx === 0 ? { ...p, value: 9999 } : p));
+    expect(submitCrossMathSolve(room, 'p1', badPlacements).ok).toBe(false);
+
+    // p2 finishes 1st, p1 finishes 2nd -> p3 (last remaining) automatically LOST & match ends
+    expect(submitCrossMathSolve(room, 'p2', validPlacements).ok).toBe(true);
+    expect(room.status).toBe('active');
+    expect(submitCrossMathSolve(room, 'p1', validPlacements).ok).toBe(true);
+    expect(room.status).toBe('finished');
+
+    const p2 = serverState.standings.find((s) => s.playerId === 'p2')!;
+    const p1 = serverState.standings.find((s) => s.playerId === 'p1')!;
+    const p3 = serverState.standings.find((s) => s.playerId === 'p3')!;
+    expect(p2.rank).toBe(1);
+    expect(p2.status).toBe('finished');
+    expect(p1.rank).toBe(2);
+    expect(p1.status).toBe('finished');
+    expect(p3.rank).toBe(3);
+    expect(p3.status).toBe('lost');
+  });
+
+  it('replays Sliding Puzzle race moves on server and marks the last unsolved player LOST', () => {
+    const room: GameRoom = {
+      code: 'SLID14',
+      gameId: 'sliding-puzzle',
+      isPrivate: true,
+      maxPlayers: 14,
+      status: 'active',
+      countdown: 0,
+      players: [
+        { playerId: 'p1', name: 'Host', role: 'host', ready: true, connected: true },
+        { playerId: 'p2', name: 'Guest', role: 'guest', ready: true, connected: true },
+      ],
+      winnerRole: null,
+      rematchVotes: [],
+      state: {
+        size: 3,
+        initialBoard: [1, 2, 3, 4, 5, 6, 7, 0, 8], // 1 move away from solved
+        startedAt: null,
+        standings: [],
+        winnerName: null,
+      } satisfies SlidingPuzzleRaceState,
+      createdAt: Date.now(),
+    };
+    initializeRaceRun(room);
+
+    // Wrong move rejected
+    expect(submitSlidingSolve(room, 'p1', [0]).ok).toBe(false);
+    // Solving move [8] accepted for p2 -> p1 immediately LOST
+    expect(submitSlidingSolve(room, 'p2', [8]).ok).toBe(true);
+    expect(room.status).toBe('finished');
+    const st = room.state as SlidingPuzzleRaceState;
+    expect(st.standings.find((s) => s.playerId === 'p2')?.status).toBe('finished');
+    expect(st.standings.find((s) => s.playerId === 'p2')?.rank).toBe(1);
+    expect(st.standings.find((s) => s.playerId === 'p1')?.status).toBe('lost');
+    expect(st.standings.find((s) => s.playerId === 'p1')?.rank).toBe(2);
   });
 });
 

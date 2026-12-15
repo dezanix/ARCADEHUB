@@ -142,19 +142,28 @@ export const GameDetailsPage: React.FC = () => {
 
             {game.multiplayerSupported && (
               isApiReachable ? (
-                <Link
-                  to={`/matchmaking?game=${game.slug}`}
-                  className="nb-btn bg-[#6685FF] text-white px-5 py-3 text-sm font-bold flex items-center gap-2"
-                >
-                  <Swords className="w-4 h-4" /> Play Online 1v1
-                </Link>
+                game.maxPlayers > 2 ? (
+                  <Link
+                    to={`/room?game=${game.slug}`}
+                    className="nb-btn bg-[#6685FF] text-white px-5 py-3 text-sm font-bold flex items-center gap-2"
+                  >
+                    <Swords className="w-4 h-4" /> Private Race Room (Up to {game.maxPlayers}P)
+                  </Link>
+                ) : (
+                  <Link
+                    to={`/matchmaking?game=${game.slug}`}
+                    className="nb-btn bg-[#6685FF] text-white px-5 py-3 text-sm font-bold flex items-center gap-2"
+                  >
+                    <Swords className="w-4 h-4" /> Play Online 1v1
+                  </Link>
+                )
               ) : (
                 <button
                   disabled
                   title="Internet connection required for online multiplayer"
                   className="nb-btn bg-neutral-200 px-5 py-3 text-sm font-bold flex items-center gap-2"
                 >
-                  <Swords className="w-4 h-4" /> Online 1v1 (Offline)
+                  <Swords className="w-4 h-4" /> Online Multiplayer (Offline)
                 </button>
               )
             )}

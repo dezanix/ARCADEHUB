@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { GameRoom, MultiplayerGameId } from './roomEngine';
+import type { GameRoom, MultiplayerGameId, RoomOptions } from './roomEngine';
 
 export interface UseMultiplayerRoomReturn {
   room: GameRoom | null;
@@ -10,10 +10,13 @@ export interface UseMultiplayerRoomReturn {
     gameId?: MultiplayerGameId;
     code?: string;
     isPrivate?: boolean;
+    options?: RoomOptions;
     playerId: string;
     playerName: string;
   }) => void;
   toggleReady: () => void;
+  startMatch: () => void;
+  updateRoomOptions: (options: RoomOptions) => void;
   sendAction: (payload: Record<string, unknown>) => void;
   requestRematch: () => void;
   disconnect: () => void;
@@ -27,6 +30,13 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
 
   const disconnect = useCallback(() => {
     if (wsRef.current) {
+      if (wsRef.current.readyState === WebSocket.OPEN) {
+        try {
+          wsRef.current.send(JSON.stringify({ type: 'leave_room' }));
+        } catch {
+          // ignore
+        }
+      }
       wsRef.current.close();
       wsRef.current = null;
     }
@@ -40,6 +50,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
       gameId?: MultiplayerGameId;
       code?: string;
       isPrivate?: boolean;
+      options?: RoomOptions;
       playerId: string;
       playerName: string;
     }) => {
@@ -57,6 +68,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
             gameId: params.gameId,
             code: params.code,
             isPrivate: params.isPrivate,
+            options: params.options,
             playerId: params.playerId,
             playerName: params.playerName,
           }),
@@ -98,6 +110,17 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
     sendAction({ type: 'toggle_ready' });
   }, [sendAction]);
 
+  const startMatch = useCallback(() => {
+    sendAction({ type: 'start_match' });
+  }, [sendAction]);
+
+  const updateRoomOptions = useCallback(
+    (options: RoomOptions) => {
+      sendAction({ type: 'update_room_options', options });
+    },
+    [sendAction],
+  );
+
   const requestRematch = useCallback(() => {
     sendAction({ type: 'rematch' });
   }, [sendAction]);
@@ -114,6 +137,8 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
     error,
     connectToRoom,
     toggleReady,
+    startMatch,
+    updateRoomOptions,
     sendAction,
     requestRematch,
     disconnect,

@@ -2,435 +2,41 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Delete, Lightbulb, Pause, Play, RotateCcw, Save, Trophy } from 'lucide-react';
 import { useGameSdkBridge, type GameComponentProps, type GameLifecycleStatus } from '../sdk/ArcadeGameSDK';
 import { soundFx } from '../sdk/soundFx';
+import type { CrossMathRaceState, RaceStanding } from '../multiplayer/roomEngine';
+import {
+  checkEquation,
+  evaluateCrossMathBoard,
+  generateCrossMathPuzzle,
+  type CrossBankTile,
+  type CrossCell,
+  type CrossDifficulty,
+  type CrossEquation,
+  type CrossMathPuzzle,
+  type MathOp,
+} from './crossMathEngine';
 
-export type CrossDifficulty = 'easy' | 'medium' | 'hard';
-export type MathOp = '+' | '−' | '×' | '÷';
-
-export interface CrossEquation {
-  id: string;
-  cells: [number, number][]; // [a, op, b, eq, c] as 5 [r, c] coordinates
-  op: MathOp;
-}
-
-export type CrossCell =
-  | { kind: 'op'; symbol: MathOp | '=' }
-  | { kind: 'clue'; value: number }
-  | { kind: 'input'; solution: number; userValue: number | null; bankTileId: string | null };
-
-export interface CrossBankTile {
-  id: string;
-  value: number;
-  used: boolean;
-}
-
-export interface CrossMathPuzzle {
-  difficulty: CrossDifficulty;
-  rows: number;
-  cols: number;
-  grid: (CrossCell | null)[][];
-  equations: CrossEquation[];
-  bank: CrossBankTile[];
-}
-
-function randInt(min: number, max: number): number {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
-}
-
-function pickRandom<T>(arr: T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
-}
-
-export function checkEquation(a: number, op: MathOp, b: number, c: number): boolean {
-  if (op === '+') return a + b === c;
-  if (op === '−') return a - b === c;
-  if (op === '×') return a * b === c;
-  return b !== 0 && a % b === 0 && a / b === c;
-}
-
-function makeForwardEq(
-  a: number,
-  allowedOps: MathOp[],
-): { op: MathOp; b: number; c: number } {
-  const ops = [...allowedOps].sort(() => Math.random() - 0.5);
-  for (const op of ops) {
-    if (op === '÷') {
-      // Find clean divisors of a >= 2 with quotient >= 2
-      const divs: number[] = [];
-      for (let d = 2; d <= Math.min(12, Math.floor(a / 2)); d++) {
-        if (a % d === 0) divs.push(d);
-      }
-      if (divs.length > 0) {
-        const b = pickRandom(divs);
-        return { op, b, c: a / b };
-      }
-    } else if (op === '×' && a <= 14) {
-      const b = randInt(2, 6);
-      return { op, b, c: a * b };
-    } else if (op === '−' && a >= 5) {
-      const b = randInt(1, a - 2);
-      return { op, b, c: a - b };
-    } else if (op === '+' && a <= 35) {
-      const b = randInt(2, 18);
-      return { op, b, c: a + b };
-    }
-  }
-  const b = randInt(1, 14);
-  return { op: '+', b, c: a + b };
-}
-
-function makeReverseEqFromRight(
-  c: number,
-  allowedOps: MathOp[],
-): { a: number; op: MathOp; b: number } {
-  const ops = [...allowedOps].sort(() => Math.random() - 0.5);
-  for (const op of ops) {
-    if (op === '−' && c <= 22) {
-      const b = randInt(2, 12);
-      return { a: c + b, op, b };
-    }
-    if (op === '+' && c >= 4) {
-      const b = randInt(1, c - 1);
-      return { a: c - b, op, b };
-    }
-    if (op === '×' && c >= 6) {
-      const divs: number[] = [];
-      for (let d = 2; d <= Math.min(9, Math.floor(c / 2)); d++) {
-        if (c % d === 0) divs.push(d);
-      }
-      if (divs.length > 0) {
-        const b = pickRandom(divs);
-        return { a: c / b, op, b };
-      }
-    }
-    if (op === '÷' && c >= 2 && c <= 12) {
-      const b = randInt(2, 5);
-      return { a: c * b, op, b };
-    }
-  }
-  if (c >= 3) {
-    const b = randInt(1, c - 1);
-    return { a: c - b, op: '+', b };
-  }
-  const b = randInt(2, 9);
-  return { a: c + b, op: '−', b };
-}
-
-function linkTwoFixedWithLeft(
-  b: number,
-  c: number,
-): { a: number; op: MathOp } {
-  if (c > b) return { a: c - b, op: '+' };
-  if (b > c && c >= 1) return { a: c + b, op: '−' };
-  return { a: c + b, op: '−' };
-}
-
-function combineKnownPair(
-  a: number,
-  b: number,
-  allowedOps: MathOp[],
-): { op: MathOp; c: number } {
-  if (allowedOps.includes('÷') && b >= 2 && a % b === 0 && a / b >= 1) {
-    return { op: '÷', c: a / b };
-  }
-  if (allowedOps.includes('×') && a <= 12 && b <= 12 && Math.random() < 0.35) {
-    return { op: '×', c: a * b };
-  }
-  if (allowedOps.includes('−') && a > b && Math.random() < 0.5) {
-    return { op: '−', c: a - b };
-  }
-  return { op: '+', c: a + b };
-}
-
-export function generateCrossMathPuzzle(difficulty: CrossDifficulty): CrossMathPuzzle {
-  const ops: MathOp[] =
-    difficulty === 'easy'
-      ? ['+', '−']
-      : difficulty === 'medium'
-        ? ['+', '−', '×']
-        : ['+', '−', '×', '÷'];
-
-  const rows = difficulty === 'easy' ? 7 : difficulty === 'medium' ? 9 : 11;
-  const cols = difficulty === 'easy' ? 9 : difficulty === 'medium' ? 9 : 11;
-
-  const nums = new Map<string, number>();
-  const key = (r: number, c: number) => `${r},${c}`;
-  const eqDefs: { r0: number; c0: number; dr: number; dc: number; op: MathOp }[] = [];
-
-  const addEq = (r0: number, c0: number, dr: number, dc: number, op: MathOp) => {
-    eqDefs.push({ r0, c0, dr, dc, op });
-  };
-
-  if (difficulty === 'easy') {
-    // 5 interlocking equations on 7x9
-    const n00 = randInt(4, 18);
-    const h1 = makeForwardEq(n00, ops);
-    nums.set(key(0, 0), n00);
-    nums.set(key(0, 2), h1.b);
-    nums.set(key(0, 4), h1.c);
-    addEq(0, 0, 0, 1, h1.op);
-
-    const v1 = makeForwardEq(h1.b, ops);
-    nums.set(key(2, 2), v1.b);
-    nums.set(key(4, 2), v1.c);
-    addEq(0, 2, 1, 0, v1.op);
-
-    const v2 = makeForwardEq(h1.c, ops);
-    nums.set(key(2, 4), v2.b);
-    nums.set(key(4, 4), v2.c);
-    addEq(0, 4, 1, 0, v2.op);
-
-    const h2 = linkTwoFixedWithLeft(v1.c, v2.c);
-    nums.set(key(4, 0), h2.a);
-    addEq(4, 0, 0, 1, h2.op);
-
-    const h3 = makeForwardEq(v2.b, ops);
-    nums.set(key(2, 6), h3.b);
-    nums.set(key(2, 8), h3.c);
-    addEq(2, 4, 0, 1, h3.op);
-
-    const v3 = makeForwardEq(h3.c, ops);
-    nums.set(key(4, 8), v3.b);
-    nums.set(key(6, 8), v3.c);
-    addEq(2, 8, 1, 0, v3.op);
-  } else if (difficulty === 'medium') {
-    // 7 interlocking equations on 9x9
-    const n00 = randInt(6, 20);
-    const h1 = makeForwardEq(n00, ops);
-    nums.set(key(0, 0), n00);
-    nums.set(key(0, 2), h1.b);
-    nums.set(key(0, 4), h1.c);
-    addEq(0, 0, 0, 1, h1.op);
-
-    const v1 = makeForwardEq(h1.b, ops);
-    nums.set(key(2, 2), v1.b);
-    nums.set(key(4, 2), v1.c);
-    addEq(0, 2, 1, 0, v1.op);
-
-    const v2 = makeForwardEq(h1.c, ops);
-    nums.set(key(2, 4), v2.b);
-    nums.set(key(4, 4), v2.c);
-    addEq(0, 4, 1, 0, v2.op);
-
-    const h2 = linkTwoFixedWithLeft(v1.c, v2.c);
-    nums.set(key(4, 0), h2.a);
-    addEq(4, 0, 0, 1, h2.op);
-
-    const v3 = makeForwardEq(h2.a, ops);
-    nums.set(key(6, 0), v3.b);
-    nums.set(key(8, 0), v3.c);
-    addEq(4, 0, 1, 0, v3.op);
-
-    const h3 = makeForwardEq(v2.b, ops);
-    nums.set(key(2, 6), h3.b);
-    nums.set(key(2, 8), h3.c);
-    addEq(2, 4, 0, 1, h3.op);
-
-    const v4 = makeForwardEq(h3.c, ops);
-    nums.set(key(4, 8), v4.b);
-    nums.set(key(6, 8), v4.c);
-    addEq(2, 8, 1, 0, v4.op);
-
-    const h4 = makeForwardEq(v3.b, ops);
-    nums.set(key(6, 2), h4.b);
-    nums.set(key(6, 4), h4.c);
-    addEq(6, 0, 0, 1, h4.op);
-  } else {
-    // Hard: rich 11x11 dual-wing interlocking crossword (matching reference layout!)
-    const n00 = randInt(8, 22);
-    const h1 = makeForwardEq(n00, ops);
-    nums.set(key(0, 0), n00);
-    nums.set(key(0, 2), h1.b);
-    nums.set(key(0, 4), h1.c);
-    addEq(0, 0, 0, 1, h1.op);
-
-    const v1 = makeForwardEq(h1.b, ops);
-    nums.set(key(2, 2), v1.b);
-    nums.set(key(4, 2), v1.c);
-    addEq(0, 2, 1, 0, v1.op);
-
-    const v2 = makeForwardEq(h1.c, ops);
-    nums.set(key(2, 4), v2.b);
-    nums.set(key(4, 4), v2.c);
-    addEq(0, 4, 1, 0, v2.op);
-
-    const h2 = linkTwoFixedWithLeft(v1.c, v2.c);
-    nums.set(key(4, 0), h2.a);
-    addEq(4, 0, 0, 1, h2.op);
-
-    const v3 = makeForwardEq(h2.a, ops);
-    nums.set(key(6, 0), v3.b);
-    nums.set(key(8, 0), v3.c);
-    addEq(4, 0, 1, 0, v3.op);
-
-    const h3 = makeForwardEq(v3.b, ops);
-    nums.set(key(6, 2), h3.b);
-    nums.set(key(6, 4), h3.c);
-    addEq(6, 0, 0, 1, h3.op);
-
-    const v4 = makeForwardEq(h3.b, ops);
-    nums.set(key(8, 2), v4.b);
-    nums.set(key(10, 2), v4.c);
-    addEq(6, 2, 1, 0, v4.op);
-
-    const h4 = linkTwoFixedWithLeft(v4.c, v4.c + randInt(3, 12));
-    nums.set(key(10, 0), h4.a);
-    nums.set(key(10, 4), v4.c + (h4.op === '+' ? h4.a : -h4.a));
-    addEq(10, 0, 0, 1, h4.op);
-
-    // Bridge row 2 cols 4..8
-    const bridge = makeForwardEq(v2.b, ops);
-    nums.set(key(2, 6), bridge.b);
-    nums.set(key(2, 8), bridge.c);
-    addEq(2, 4, 0, 1, bridge.op);
-
-    // Right wing vertical cols 6 and 8
-    const n06 = randInt(4, 16);
-    const v5 = combineKnownPair(n06, bridge.b, ops);
-    nums.set(key(0, 6), n06);
-    nums.set(key(4, 6), v5.c);
-    addEq(0, 6, 1, 0, v5.op);
-
-    const n08 = randInt(3, 14);
-    const v6 = combineKnownPair(n08, bridge.c, ops);
-    nums.set(key(0, 8), n08);
-    nums.set(key(4, 8), v6.c);
-    addEq(0, 8, 1, 0, v6.op);
-
-    // Top right H6 (row 0 cols 6..10)
-    const h6 = combineKnownPair(n06, n08, ops);
-    nums.set(key(0, 10), h6.c);
-    addEq(0, 6, 0, 1, h6.op);
-
-    // Mid right H7 (row 4 cols 6..10)
-    const h7 = combineKnownPair(v5.c, v6.c, ['+', '−']);
-    nums.set(key(4, 10), h7.c);
-    addEq(4, 6, 0, 1, h7.op);
-
-    // Far right vertical V7 (col 10 rows 4..8)
-    const v7 = makeForwardEq(h7.c, ['+', '−']);
-    nums.set(key(6, 10), v7.b);
-    nums.set(key(8, 10), v7.c);
-    addEq(4, 10, 1, 0, v7.op);
-
-    // Bottom right H8 (row 8 cols 6..10)
-    const h8 = makeReverseEqFromRight(v7.c, ['+', '−']);
-    nums.set(key(8, 6), h8.a);
-    nums.set(key(8, 8), h8.b);
-    addEq(8, 6, 0, 1, h8.op);
-
-    // Vertical V8 (col 8 rows 6..10)
-    const n68 = randInt(4, 15);
-    const v8 = combineKnownPair(n68, h8.b, ['+', '−']);
-    nums.set(key(6, 8), n68);
-    nums.set(key(10, 8), v8.c);
-    addEq(6, 8, 1, 0, v8.op);
-  }
-
-  // Decide which number cells become clues vs editable inputs (~68% blank like reference!)
-  const numKeys = Array.from(nums.keys());
-  const clueCount = Math.max(3, Math.round(numKeys.length * (difficulty === 'easy' ? 0.42 : difficulty === 'medium' ? 0.36 : 0.30)));
-  const shuffledKeys = [...numKeys].sort(() => Math.random() - 0.5);
-  const clueSet = new Set(shuffledKeys.slice(0, clueCount));
-
-  const grid: (CrossCell | null)[][] = Array.from({ length: rows }, () =>
-    Array<CrossCell | null>(cols).fill(null),
-  );
-
-  const bankValues: number[] = [];
-  for (const [k, val] of nums.entries()) {
-    const [r, c] = k.split(',').map(Number);
-    if (clueSet.has(k)) {
-      grid[r][c] = { kind: 'clue', value: val };
-    } else {
-      grid[r][c] = { kind: 'input', solution: val, userValue: null, bankTileId: null };
-      bankValues.push(val);
-    }
-  }
-
-  const equations: CrossEquation[] = eqDefs.map((def, idx) => {
-    const cells: [number, number][] = [];
-    for (let step = 0; step < 5; step++) {
-      cells.push([def.r0 + def.dr * step, def.c0 + def.dc * step]);
-    }
-    const [opR, opC] = cells[1];
-    const [eqR, eqC] = cells[3];
-    grid[opR][opC] = { kind: 'op', symbol: def.op };
-    grid[eqR][eqC] = { kind: 'op', symbol: '=' };
-    return {
-      id: `eq-${idx}`,
-      cells,
-      op: def.op,
-    };
-  });
-
-  const bank: CrossBankTile[] = bankValues
-    .sort(() => Math.random() - 0.5)
-    .map((value, idx) => ({
-      id: `tile-${idx}-${value}`,
-      value,
-      used: false,
-    }));
-
-  return { difficulty, rows, cols, grid, equations, bank };
-}
-
-export function evaluateCrossMathBoard(puzzle: CrossMathPuzzle): {
-  allFilled: boolean;
-  allValid: boolean;
-  validEqCount: number;
-  equationStatus: Record<string, 'pending' | 'valid' | 'invalid'>;
-} {
-  const getVal = (r: number, c: number): number | null => {
-    const cell = puzzle.grid[r]?.[c];
-    if (!cell) return null;
-    if (cell.kind === 'clue') return cell.value;
-    if (cell.kind === 'input') return cell.userValue;
-    return null;
-  };
-
-  let allFilled = true;
-  for (let r = 0; r < puzzle.rows; r++) {
-    for (let c = 0; c < puzzle.cols; c++) {
-      const cell = puzzle.grid[r][c];
-      if (cell?.kind === 'input' && cell.userValue === null) {
-        allFilled = false;
-      }
-    }
-  }
-
-  const equationStatus: Record<string, 'pending' | 'valid' | 'invalid'> = {};
-  let validEqCount = 0;
-  let allValid = true;
-
-  for (const eq of puzzle.equations) {
-    const a = getVal(eq.cells[0][0], eq.cells[0][1]);
-    const b = getVal(eq.cells[2][0], eq.cells[2][1]);
-    const c = getVal(eq.cells[4][0], eq.cells[4][1]);
-
-    if (a === null || b === null || c === null) {
-      equationStatus[eq.id] = 'pending';
-      allValid = false;
-    } else if (checkEquation(a, eq.op, b, c)) {
-      equationStatus[eq.id] = 'valid';
-      validEqCount++;
-    } else {
-      equationStatus[eq.id] = 'invalid';
-      allValid = false;
-    }
-  }
-
-  return {
-    allFilled,
-    allValid: allFilled && allValid,
-    validEqCount,
-    equationStatus,
-  };
-}
+export { checkEquation, evaluateCrossMathBoard, generateCrossMathPuzzle };
+export type { CrossBankTile, CrossCell, CrossDifficulty, CrossEquation, CrossMathPuzzle, MathOp };
 
 function formatTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatMs(ms: number | null): string {
+  if (ms === null) return '--';
+  const totalSec = (ms / 1000).toFixed(1);
+  return `${totalSec}s`;
+}
+
+function formatRankLabel(rank: number | null, status: RaceStanding['status']): string {
+  if (status === 'lost') return 'LOST';
+  if (!rank) return 'SOLVING';
+  if (rank === 1) return '1st';
+  if (rank === 2) return '2nd';
+  if (rank === 3) return '3rd';
+  return `${rank}th`;
 }
 
 export const CrossMathGame: React.FC<GameComponentProps> = ({
@@ -440,6 +46,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
   onScoreUpdate,
   onSaveSnapshot,
   onMatchFinish,
+  multiplayer,
 }) => {
   const initialDiff: CrossDifficulty =
     savedState?.difficulty === 'easy' ||
@@ -460,11 +67,52 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
   const [status, setStatus] = useState<GameLifecycleStatus>('PLAYING');
 
   const wonRef = useRef(false);
+  const raceStartRef = useRef<number | null>(null);
+  const submittedRef = useRef(false);
+
+  const remoteRace = multiplayer?.latestServerState as CrossMathRaceState | undefined;
+  const myStanding = useMemo(
+    () => remoteRace?.standings?.find((s) => s.playerId === multiplayer?.playerId),
+    [remoteRace?.standings, multiplayer?.playerId],
+  );
+
+  // Sync shared identical starting puzzle whenever a new multiplayer race starts
+  useEffect(() => {
+    if (!multiplayer || !remoteRace?.puzzle) return;
+    const seed = remoteRace.startedAt ?? -1;
+    if (seed !== raceStartRef.current) {
+      raceStartRef.current = seed;
+      submittedRef.current = false;
+      setPuzzle({
+        ...remoteRace.puzzle,
+        grid: remoteRace.puzzle.grid.map((row) => row.map((c) => (c ? { ...c } : null))),
+        bank: remoteRace.puzzle.bank.map((t) => ({ ...t })),
+      });
+      setSelectedCell(null);
+      setSelectedBankId(null);
+      setElapsedSec(0);
+      setHintsUsed(0);
+      setStatus('PLAYING');
+    }
+  }, [multiplayer, remoteRace]);
+
+  // Freeze board when player finished, lost, or whole race ended
+  useEffect(() => {
+    if (!multiplayer || !remoteRace) return;
+    if (
+      multiplayer.roomStatus === 'finished' ||
+      myStanding?.status === 'finished' ||
+      myStanding?.status === 'lost'
+    ) {
+      setStatus('GAME_OVER');
+    }
+  }, [multiplayer, remoteRace, myStanding?.status]);
 
   const evalSummary = useMemo(() => evaluateCrossMathBoard(puzzle), [puzzle]);
 
   const startNewPuzzle = useCallback(
     (diff: CrossDifficulty = puzzle.difficulty) => {
+      if (multiplayer) return;
       setPuzzle(generateCrossMathPuzzle(diff));
       setSelectedCell(null);
       setSelectedBankId(null);
@@ -475,7 +123,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
       onScoreUpdate(0);
       soundFx.move();
     },
-    [puzzle.difficulty, onScoreUpdate],
+    [puzzle.difficulty, onScoreUpdate, multiplayer],
   );
 
   useGameSdkBridge({
@@ -483,26 +131,54 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
     status,
     score: evalSummary.validEqCount * 100,
     onStart: () => startNewPuzzle(puzzle.difficulty),
-    onPause: () => setStatus((s) => (s === 'PLAYING' ? 'PAUSED' : s)),
-    onResume: () => setStatus((s) => (s === 'PAUSED' ? 'PLAYING' : s)),
+    onPause: () => {
+      if (!multiplayer) setStatus((s) => (s === 'PLAYING' ? 'PAUSED' : s));
+    },
+    onResume: () => {
+      if (!multiplayer) setStatus((s) => (s === 'PAUSED' ? 'PLAYING' : s));
+    },
     onRegisterSdk,
   });
 
   useEffect(() => {
     if (status !== 'PLAYING') return;
-    const id = window.setInterval(() => setElapsedSec((p) => p + 1), 1000);
-    return () => window.clearInterval(id);
+    const t = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(t);
   }, [status]);
 
-  // Win detection
+  // Victory / auto-submit detection
   useEffect(() => {
+    if (multiplayer) {
+      if (
+        evalSummary.allFilled &&
+        evalSummary.allValid &&
+        status === 'PLAYING' &&
+        !submittedRef.current
+      ) {
+        submittedRef.current = true;
+        const placements: { r: number; c: number; value: number }[] = [];
+        for (let r = 0; r < puzzle.rows; r++) {
+          for (let c = 0; c < puzzle.cols; c++) {
+            const cell = puzzle.grid[r][c];
+            if (cell?.kind === 'input' && cell.userValue !== null) {
+              placements.push({ r, c, value: cell.userValue });
+            }
+          }
+        }
+        soundFx.win();
+        multiplayer.sendAction({ type: 'cross_math_solve', placements });
+      }
+      return;
+    }
+
     if (evalSummary.allValid && !wonRef.current) {
       wonRef.current = true;
-      const base =
-        puzzle.difficulty === 'easy' ? 700 : puzzle.difficulty === 'medium' ? 1200 : 2000;
+      const base = puzzle.difficulty === 'easy' ? 700 : puzzle.difficulty === 'medium' ? 1200 : 1800;
       const finalScore = Math.max(200, base - elapsedSec * 2 - hintsUsed * 80);
-      onScoreUpdate(finalScore);
       setStatus('GAME_OVER');
+      onScoreUpdate(finalScore);
       soundFx.win();
       onMatchFinish({
         score: finalScore,
@@ -513,7 +189,16 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
     } else if (!evalSummary.allValid) {
       onScoreUpdate(evalSummary.validEqCount * 100);
     }
-  }, [evalSummary, puzzle.difficulty, elapsedSec, hintsUsed, onScoreUpdate, onMatchFinish]);
+  }, [
+    evalSummary,
+    puzzle,
+    elapsedSec,
+    hintsUsed,
+    onScoreUpdate,
+    onMatchFinish,
+    multiplayer,
+    status,
+  ]);
 
   const placeTileIntoCell = useCallback(
     (tileId: string, r: number, c: number) => {
@@ -590,9 +275,9 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
   };
 
   const handleHint = () => {
-    if (status !== 'PLAYING' || evalSummary.allValid) return;
+    // Hints are strictly disabled in online multiplayer races
+    if (multiplayer || status !== 'PLAYING' || evalSummary.allValid) return;
 
-    // Prefer an empty or incorrect input cell that still has an unused tile in the bank
     for (let r = 0; r < puzzle.rows; r++) {
       for (let c = 0; c < puzzle.cols; c++) {
         const cell = puzzle.grid[r][c];
@@ -608,7 +293,6 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
       }
     }
 
-    // Fallback: relocate a needed tile from a cell that holds it in the wrong place
     for (let r = 0; r < puzzle.rows; r++) {
       for (let c = 0; c < puzzle.cols; c++) {
         const target = puzzle.grid[r][c];
@@ -669,7 +353,6 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
     soundFx.move();
   };
 
-  // Precompute cell validity highlight from participating completed equations
   const cellHighlightMap = useMemo(() => {
     const map = new Map<string, 'valid' | 'invalid'>();
     for (const eq of puzzle.equations) {
@@ -687,36 +370,56 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
     return map;
   }, [puzzle.equations, evalSummary.equationStatus]);
 
+  const sortedStandings = useMemo(() => {
+    const list = [...(remoteRace?.standings ?? [])];
+    return list.sort((a, b) => {
+      if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
+      if (a.rank !== null) return -1;
+      if (b.rank !== null) return 1;
+      return 0;
+    });
+  }, [remoteRace?.standings]);
+
+  const solvingRemaining = sortedStandings.filter((s) => s.status === 'solving').length;
+
   return (
     <div className="w-full max-w-[760px] flex flex-col items-center gap-4 select-none">
-      {/* Top Difficulty & Controls */}
+      {/* Top Controls */}
       <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1 bg-[#FFFDF5] nb-border-2 p-1">
-          {(['easy', 'medium', 'hard'] as CrossDifficulty[]).map((diff) => (
-            <button
-              key={diff}
-              type="button"
-              onClick={() => startNewPuzzle(diff)}
-              className={`px-3 py-1.5 font-mono text-xs font-bold capitalize ${
-                puzzle.difficulty === diff
-                  ? 'bg-[#FFE14D] text-[#171717] border-2 border-[#171717]'
-                  : 'text-neutral-700 hover:bg-white'
-              }`}
-            >
-              {diff}
-            </button>
-          ))}
-        </div>
+        {!multiplayer ? (
+          <div className="flex items-center gap-1 bg-[#FFFDF5] nb-border-2 p-1">
+            {(['easy', 'medium', 'hard'] as CrossDifficulty[]).map((diff) => (
+              <button
+                key={diff}
+                type="button"
+                onClick={() => startNewPuzzle(diff)}
+                className={`px-3 py-1.5 font-mono text-xs font-bold capitalize ${
+                  puzzle.difficulty === diff
+                    ? 'bg-[#FFE14D] text-[#171717] border-2 border-[#171717]'
+                    : 'text-neutral-700 hover:bg-white'
+                }`}
+              >
+                {diff}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="nb-border-2 bg-[#FFE14D] px-3 py-1.5 font-mono text-xs font-bold uppercase">
+            {puzzle.difficulty} RACE · PRIVATE SOLVING (NO HINTS)
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleHint}
-            disabled={status !== 'PLAYING'}
-            className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
-          >
-            <Lightbulb className="w-3.5 h-3.5" /> Hint
-          </button>
+          {!multiplayer && (
+            <button
+              type="button"
+              onClick={handleHint}
+              disabled={status !== 'PLAYING'}
+              className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+            >
+              <Lightbulb className="w-3.5 h-3.5" /> Hint
+            </button>
+          )}
           <button
             type="button"
             onClick={handleClearBoard}
@@ -725,38 +428,80 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
           >
             <Delete className="w-3.5 h-3.5" /> Clear
           </button>
-          <button
-            type="button"
-            onClick={() => setStatus((s) => (s === 'PAUSED' ? 'PLAYING' : s === 'PLAYING' ? 'PAUSED' : s))}
-            disabled={status === 'GAME_OVER'}
-            className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
-          >
-            {status === 'PAUSED' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            {status === 'PAUSED' ? 'Resume' : 'Pause'}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onSaveSnapshot(
-                { difficulty: puzzle.difficulty, puzzle, elapsedSec, hintsUsed },
-                evalSummary.validEqCount * 100,
-                `${puzzle.difficulty} · ${evalSummary.validEqCount}/${puzzle.equations.length} eqs`,
-              )
-            }
-            disabled={status === 'GAME_OVER'}
-            className="nb-btn bg-[#B7F7A8] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
-          >
-            <Save className="w-3.5 h-3.5" /> Save
-          </button>
-          <button
-            type="button"
-            onClick={() => startNewPuzzle(puzzle.difficulty)}
-            className="nb-btn bg-[#FFE14D] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5"
-          >
-            <RotateCcw className="w-3.5 h-3.5" /> New
-          </button>
+          {!multiplayer && (
+            <>
+              <button
+                type="button"
+                onClick={() => setStatus((s) => (s === 'PAUSED' ? 'PLAYING' : s === 'PLAYING' ? 'PAUSED' : s))}
+                disabled={status === 'GAME_OVER'}
+                className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+              >
+                {status === 'PAUSED' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                {status === 'PAUSED' ? 'Resume' : 'Pause'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onSaveSnapshot(
+                    { difficulty: puzzle.difficulty, puzzle, elapsedSec, hintsUsed },
+                    evalSummary.validEqCount * 100,
+                    `${puzzle.difficulty} · ${evalSummary.validEqCount}/${puzzle.equations.length} eqs`,
+                  )
+                }
+                disabled={status === 'GAME_OVER'}
+                className="nb-btn bg-[#B7F7A8] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+              >
+                <Save className="w-3.5 h-3.5" /> Save
+              </button>
+              <button
+                type="button"
+                onClick={() => startNewPuzzle(puzzle.difficulty)}
+                className="nb-btn bg-[#FFE14D] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> New
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {/* Online Race Standings Strip */}
+      {multiplayer && sortedStandings.length > 0 && (
+        <div className="w-full nb-border-2 bg-[#FFFDF5] p-3 space-y-2">
+          <div className="flex items-center justify-between font-mono text-[11px] font-bold text-neutral-600">
+            <span>RACE STANDINGS (BOARDS ARE PRIVATE)</span>
+            <span>{solvingRemaining} STILL SOLVING</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {sortedStandings.map((st) => {
+              const isMe = st.playerId === multiplayer.playerId;
+              const pillBg =
+                st.status === 'lost'
+                  ? 'bg-[#FF70A6] text-[#171717]'
+                  : st.rank === 1
+                    ? 'bg-[#FFE14D] text-[#171717]'
+                    : st.status === 'finished'
+                      ? 'bg-[#B7F7A8] text-[#171717]'
+                      : 'bg-white text-neutral-700';
+              return (
+                <div
+                  key={st.playerId}
+                  className={`nb-border-2 px-2.5 py-1 font-mono text-xs font-bold flex items-center gap-1.5 ${pillBg} ${
+                    isMe ? 'ring-2 ring-[#6685FF]' : ''
+                  }`}
+                >
+                  <span>{formatRankLabel(st.rank, st.status)}</span>
+                  <span>·</span>
+                  <span>{isMe ? `${st.name} (YOU)` : st.name}</span>
+                  {st.status !== 'solving' && st.elapsedMs !== null && (
+                    <span className="text-[10px] opacity-80">({formatMs(st.elapsedMs)})</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Metrics Strip */}
       <div className="w-full grid grid-cols-3 gap-3">
@@ -842,7 +587,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
         </div>
 
         {/* Pause Curtain */}
-        {status === 'PAUSED' && (
+        {!multiplayer && status === 'PAUSED' && (
           <div className="absolute inset-0 bg-[#171717]/90 flex flex-col items-center justify-center p-6 text-center z-20">
             <h3 className="font-display text-3xl text-[#FFE14D] mb-4">PUZZLE PAUSED</h3>
             <button
@@ -855,26 +600,82 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
           </div>
         )}
 
-        {/* Victory Curtain */}
+        {/* Victory / Online Race Curtain */}
         {status === 'GAME_OVER' && (
-          <div className="absolute inset-0 bg-[#FFE14D]/95 flex flex-col items-center justify-center p-6 text-center z-20 border-[3px] border-[#171717]">
-            <Trophy className="w-12 h-12 text-[#171717] mb-2" />
-            <h3 className="font-display text-3xl text-[#171717]">CROSS MATH SOLVED</h3>
-            <p className="font-mono text-sm font-bold text-[#171717] mt-2 mb-5">
-              {puzzle.equations.length} equations · {formatTime(elapsedSec)} · {hintsUsed} hints
-            </p>
-            <button
-              type="button"
-              onClick={() => startNewPuzzle(puzzle.difficulty)}
-              className="nb-btn bg-[#171717] text-[#FFE14D] px-6 py-2.5 text-sm font-bold flex items-center gap-2"
-            >
-              <RotateCcw className="w-4 h-4" /> Next Puzzle
-            </button>
+          <div className="absolute inset-0 bg-[#FFE14D]/95 flex flex-col items-center justify-center p-5 sm:p-6 text-center z-20 border-[3px] border-[#171717] overflow-y-auto">
+            {multiplayer ? (
+              <>
+                <Trophy className="w-11 h-11 text-[#171717] mb-2" />
+                <h3 className="font-display text-2xl sm:text-3xl text-[#171717]">
+                  {myStanding?.status === 'lost'
+                    ? 'YOU LOST (LAST UNSOLVED)'
+                    : myStanding?.rank === 1
+                      ? '1ST PLACE — WINNER!'
+                      : `${formatRankLabel(myStanding?.rank ?? null, myStanding?.status ?? 'finished')} PLACE!`}
+                </h3>
+                <p className="font-mono text-xs font-bold text-[#171717] mt-1 mb-3">
+                  {multiplayer.roomStatus === 'finished'
+                    ? 'Final Race Podium'
+                    : `${solvingRemaining} player(s) still solving...`}
+                </p>
+
+                <div className="w-full max-w-sm space-y-1.5 mb-4 text-left">
+                  {sortedStandings.map((st) => (
+                    <div
+                      key={st.playerId}
+                      className={`nb-border-2 px-3 py-1.5 flex items-center justify-between font-mono text-xs font-bold ${
+                        st.status === 'lost'
+                          ? 'bg-[#FF70A6]'
+                          : st.rank === 1
+                            ? 'bg-[#B7F7A8]'
+                            : 'bg-white'
+                      }`}
+                    >
+                      <span>
+                        {formatRankLabel(st.rank, st.status)} · {st.name}
+                        {st.playerId === multiplayer.playerId ? ' (YOU)' : ''}
+                      </span>
+                      <span>{st.status === 'solving' ? 'Solving...' : formatMs(st.elapsedMs)}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {multiplayer.roomStatus === 'finished' &&
+                  (multiplayer.isHost ? (
+                    <button
+                      type="button"
+                      onClick={() => multiplayer.onRematchRequest?.()}
+                      className="nb-btn bg-[#171717] text-[#FFE14D] px-6 py-2.5 text-sm font-bold flex items-center gap-2"
+                    >
+                      <RotateCcw className="w-4 h-4" /> New Race (Same Room)
+                    </button>
+                  ) : (
+                    <div className="font-mono text-xs font-bold text-[#171717]">
+                      Waiting for Host to start another race...
+                    </div>
+                  ))}
+              </>
+            ) : (
+              <>
+                <Trophy className="w-12 h-12 text-[#171717] mb-2" />
+                <h3 className="font-display text-3xl text-[#171717]">CROSS MATH SOLVED</h3>
+                <p className="font-mono text-sm font-bold text-[#171717] mt-2 mb-5">
+                  {puzzle.equations.length} equations · {formatTime(elapsedSec)} · {hintsUsed} hints
+                </p>
+                <button
+                  type="button"
+                  onClick={() => startNewPuzzle(puzzle.difficulty)}
+                  className="nb-btn bg-[#171717] text-[#FFE14D] px-6 py-2.5 text-sm font-bold flex items-center gap-2"
+                >
+                  <RotateCcw className="w-4 h-4" /> Next Puzzle
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
 
-      {/* Number Bank Tray (matching green-on-mint style from reference in Neobrutalist finish) */}
+      {/* Number Bank Tray */}
       <div className="w-full nb-border bg-[#FFFDF5] p-3 sm:p-4">
         <div className="font-mono text-[11px] font-bold text-neutral-600 mb-2">
           NUMBER BANK — Select a blank square &amp; pick a tile (or pick a tile first)

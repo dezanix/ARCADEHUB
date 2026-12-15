@@ -1,6 +1,70 @@
 import { Chess } from 'chess.js';
+import {
+  applyDotsMove,
+  countPlayerScores,
+  createEmptyDotsState,
+  type BoxGridSize,
+  type DotsMove,
+  type DotsState,
+} from '../games/dotsEngine.ts';
+import {
+  generateCrossMathPuzzle,
+  sanitizePuzzleForMultiplayer,
+  verifyCrossMathSubmission,
+  type CrossDifficulty,
+  type CrossMathPuzzle,
+} from '../games/crossMathEngine.ts';
+import {
+  shuffleBoard,
+  verifySlidingMoveSequence,
+  type PuzzleSize,
+} from '../games/slidingPuzzleEngine.ts';
 
-export type MultiplayerGameId = 'pixel-pong' | 'tic-tac-toe' | 'chess-arena';
+export type MultiplayerGameId =
+  | 'pixel-pong'
+  | 'tic-tac-toe'
+  | 'chess-arena'
+  | 'memory-match'
+  | 'dots-and-boxes'
+  | 'cross-math'
+  | 'sliding-puzzle';
+
+export const ALL_MULTIPLAYER_GAME_IDS: MultiplayerGameId[] = [
+  'pixel-pong',
+  'tic-tac-toe',
+  'chess-arena',
+  'memory-match',
+  'dots-and-boxes',
+  'cross-math',
+  'sliding-puzzle',
+];
+
+export const MATCHMAKING_GAME_IDS: MultiplayerGameId[] = [
+  'pixel-pong',
+  'tic-tac-toe',
+  'chess-arena',
+  'memory-match',
+  'dots-and-boxes',
+];
+
+export function isRaceGame(gameId: MultiplayerGameId): boolean {
+  return gameId === 'cross-math' || gameId === 'sliding-puzzle';
+}
+
+export function getMaxPlayersForGame(gameId: MultiplayerGameId): number {
+  return isRaceGame(gameId) ? 14 : 2;
+}
+
+export function supportsMatchmaking(gameId: MultiplayerGameId): boolean {
+  return !isRaceGame(gameId);
+}
+
+export interface RoomOptions {
+  memoryPairs?: 8 | 10 | 18;
+  dotsSize?: BoxGridSize;
+  crossDifficulty?: CrossDifficulty;
+  slidingSize?: PuzzleSize;
+}
 
 export interface RoomPlayer {
   playerId: string;
@@ -39,20 +103,84 @@ export interface PongRoomState {
   winnerName: string | null;
 }
 
+export interface MemoryMatchCardState {
+  id: number;
+  symbol: string;
+  flipped: boolean;
+  matchedBy: 'host' | 'guest' | null;
+}
+
+export interface MemoryMatchRoomState {
+  pairs: 8 | 10 | 18;
+  cards: MemoryMatchCardState[];
+  openIndices: number[];
+  turn: 'host' | 'guest';
+  locked: boolean;
+  hostPairs: number;
+  guestPairs: number;
+  moves: number;
+  winner: 'host' | 'guest' | 'DRAW' | null;
+}
+
+export interface DotsRoomState extends DotsState {
+  p1Score: number;
+  p2Score: number;
+  winner: 'host' | 'guest' | 'DRAW' | null;
+}
+
+export interface RaceStanding {
+  playerId: string;
+  name: string;
+  status: 'solving' | 'finished' | 'lost';
+  rank: number | null;
+  elapsedMs: number | null;
+  moves?: number;
+}
+
+export interface CrossMathRaceState {
+  difficulty: CrossDifficulty;
+  puzzle: CrossMathPuzzle;
+  startedAt: number | null;
+  standings: RaceStanding[];
+  winnerName: string | null;
+}
+
+export interface SlidingPuzzleRaceState {
+  size: PuzzleSize;
+  initialBoard: number[];
+  startedAt: number | null;
+  standings: RaceStanding[];
+  winnerName: string | null;
+}
+
+export type AnyRoomGameState =
+  | TicTacToeState
+  | ChessRoomState
+  | PongRoomState
+  | MemoryMatchRoomState
+  | DotsRoomState
+  | CrossMathRaceState
+  | SlidingPuzzleRaceState;
+
 export interface GameRoom {
   code: string;
   gameId: MultiplayerGameId;
   isPrivate: boolean;
+  maxPlayers: number;
+  options?: RoomOptions;
   status: 'waiting' | 'countdown' | 'active' | 'finished';
   countdown: number;
   players: RoomPlayer[];
   winnerRole: 'host' | 'guest' | 'draw' | null;
   rematchVotes: string[];
-  state: TicTacToeState | ChessRoomState | PongRoomState;
+  state: AnyRoomGameState;
   createdAt: number;
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MEMORY_SYMBOLS = [
+  '★', '◆', '▲', '●', '■', '✦', '✚', '✖', '✿', '☀', '☾', '⚡', '♠', '♥', '♦', '♣', '❖', '◈',
+];
 
 export function generateRoomCode(): string {
   let out = '';
@@ -62,7 +190,25 @@ export function generateRoomCode(): string {
   return out;
 }
 
-export function createInitialGameState(gameId: MultiplayerGameId): TicTacToeState | ChessRoomState | PongRoomState {
+function buildMemoryCards(pairs: 8 | 10 | 18): MemoryMatchCardState[] {
+  const chosen = MEMORY_SYMBOLS.slice(0, pairs);
+  const deck = [...chosen, ...chosen].map((symbol, idx) => ({
+    id: idx,
+    symbol,
+    flipped: false,
+    matchedBy: null as 'host' | 'guest' | null,
+  }));
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+export function createInitialGameState(
+  gameId: MultiplayerGameId,
+  options: RoomOptions = {},
+): AnyRoomGameState {
   if (gameId === 'tic-tac-toe') {
     return {
       board: Array(9).fill(null),
@@ -80,6 +226,55 @@ export function createInitialGameState(gameId: MultiplayerGameId): TicTacToeStat
       winner: null,
     };
   }
+  if (gameId === 'memory-match') {
+    const pairs: 8 | 10 | 18 =
+      options.memoryPairs === 10 || options.memoryPairs === 18 ? options.memoryPairs : 8;
+    return {
+      pairs,
+      cards: buildMemoryCards(pairs),
+      openIndices: [],
+      turn: 'host',
+      locked: false,
+      hostPairs: 0,
+      guestPairs: 0,
+      moves: 0,
+      winner: null,
+    };
+  }
+  if (gameId === 'dots-and-boxes') {
+    const size: BoxGridSize =
+      options.dotsSize === 4 || options.dotsSize === 6 ? options.dotsSize : 5;
+    return {
+      ...createEmptyDotsState(size),
+      p1Score: 0,
+      p2Score: 0,
+      winner: null,
+    };
+  }
+  if (gameId === 'cross-math') {
+    const difficulty: CrossDifficulty =
+      options.crossDifficulty === 'easy' || options.crossDifficulty === 'hard'
+        ? options.crossDifficulty
+        : 'medium';
+    return {
+      difficulty,
+      puzzle: generateCrossMathPuzzle(difficulty),
+      startedAt: null,
+      standings: [],
+      winnerName: null,
+    };
+  }
+  if (gameId === 'sliding-puzzle') {
+    const size: PuzzleSize =
+      options.slidingSize === 3 || options.slidingSize === 5 ? options.slidingSize : 4;
+    return {
+      size,
+      initialBoard: shuffleBoard(size),
+      startedAt: null,
+      standings: [],
+      winnerName: null,
+    };
+  }
   return {
     p1Y: 153,
     p2Y: 153,
@@ -92,6 +287,27 @@ export function createInitialGameState(gameId: MultiplayerGameId): TicTacToeStat
     status: 'waiting',
     winnerName: null,
   };
+}
+
+export function sanitizeRoomStateForClient(room: GameRoom): AnyRoomGameState {
+  if (room.gameId === 'memory-match') {
+    const s = room.state as MemoryMatchRoomState;
+    return {
+      ...s,
+      cards: s.cards.map((c) => ({
+        ...c,
+        symbol: c.flipped || c.matchedBy ? c.symbol : '?',
+      })),
+    };
+  }
+  if (room.gameId === 'cross-math') {
+    const s = room.state as CrossMathRaceState;
+    return {
+      ...s,
+      puzzle: sanitizePuzzleForMultiplayer(s.puzzle),
+    };
+  }
+  return room.state;
 }
 
 const TTT_LINES = [
@@ -180,6 +396,276 @@ export function applyChessMove(
   } catch {
     return { ok: false, error: 'Illegal chess move' };
   }
+}
+
+export function applyMemoryFlip(
+  room: GameRoom,
+  playerId: string,
+  cardIndex: number,
+): { ok: boolean; error?: string; needsMismatchReset?: boolean } {
+  if (room.gameId !== 'memory-match' || room.status !== 'active') {
+    return { ok: false, error: 'Match not active' };
+  }
+  const player = room.players.find((p) => p.playerId === playerId);
+  if (!player) return { ok: false, error: 'Not in room' };
+
+  const state = room.state as MemoryMatchRoomState;
+  if (state.winner) return { ok: false, error: 'Match already finished' };
+  if (state.locked || state.openIndices.length >= 2) {
+    return { ok: false, error: 'Wait for current pair check' };
+  }
+  if (state.turn !== player.role) {
+    return { ok: false, error: 'Not your turn' };
+  }
+  if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= state.cards.length) {
+    return { ok: false, error: 'Invalid card index' };
+  }
+
+  const card = state.cards[cardIndex];
+  if (card.flipped || card.matchedBy !== null) {
+    return { ok: false, error: 'Card already revealed' };
+  }
+
+  card.flipped = true;
+  state.openIndices.push(cardIndex);
+
+  if (state.openIndices.length === 2) {
+    state.moves += 1;
+    const [aIdx, bIdx] = state.openIndices;
+    const a = state.cards[aIdx];
+    const b = state.cards[bIdx];
+
+    if (a.symbol === b.symbol) {
+      a.matchedBy = player.role;
+      b.matchedBy = player.role;
+      if (player.role === 'host') state.hostPairs += 1;
+      else state.guestPairs += 1;
+      state.openIndices = [];
+
+      if (state.cards.every((c) => c.matchedBy !== null)) {
+        if (state.hostPairs > state.guestPairs) {
+          state.winner = 'host';
+          room.winnerRole = 'host';
+        } else if (state.guestPairs > state.hostPairs) {
+          state.winner = 'guest';
+          room.winnerRole = 'guest';
+        } else {
+          state.winner = 'DRAW';
+          room.winnerRole = 'draw';
+        }
+        room.status = 'finished';
+      }
+      return { ok: true, needsMismatchReset: false };
+    }
+
+    state.locked = true;
+    return { ok: true, needsMismatchReset: true };
+  }
+
+  return { ok: true, needsMismatchReset: false };
+}
+
+export function resolveMemoryMismatch(room: GameRoom): boolean {
+  if (room.gameId !== 'memory-match') return false;
+  const state = room.state as MemoryMatchRoomState;
+  if (!state.locked || state.openIndices.length !== 2) return false;
+  for (const idx of state.openIndices) {
+    if (state.cards[idx] && state.cards[idx].matchedBy === null) {
+      state.cards[idx].flipped = false;
+    }
+  }
+  state.openIndices = [];
+  state.locked = false;
+  state.turn = state.turn === 'host' ? 'guest' : 'host';
+  return true;
+}
+
+export function applyDotsOnlineMove(
+  room: GameRoom,
+  playerId: string,
+  move: DotsMove,
+): { ok: boolean; error?: string } {
+  if (room.gameId !== 'dots-and-boxes' || room.status !== 'active') {
+    return { ok: false, error: 'Match not active' };
+  }
+  const player = room.players.find((p) => p.playerId === playerId);
+  if (!player) return { ok: false, error: 'Not in room' };
+
+  const state = room.state as DotsRoomState;
+  const expectedTurn = player.role === 'host' ? 1 : 2;
+  if (state.turn !== expectedTurn) {
+    return { ok: false, error: 'Not your turn' };
+  }
+
+  const applied = applyDotsMove(state, move);
+  if (!applied) {
+    return { ok: false, error: 'Invalid or occupied edge' };
+  }
+
+  const scores = countPlayerScores(applied.next);
+  state.hEdges = applied.next.hEdges;
+  state.vEdges = applied.next.vEdges;
+  state.boxes = applied.next.boxes;
+  state.turn = applied.next.turn;
+  state.lastMove = applied.next.lastMove;
+  state.p1Score = scores.p1;
+  state.p2Score = scores.p2;
+
+  if (scores.p1 + scores.p2 === scores.total) {
+    if (scores.p1 > scores.p2) {
+      state.winner = 'host';
+      room.winnerRole = 'host';
+    } else if (scores.p2 > scores.p1) {
+      state.winner = 'guest';
+      room.winnerRole = 'guest';
+    } else {
+      state.winner = 'DRAW';
+      room.winnerRole = 'draw';
+    }
+    room.status = 'finished';
+  }
+
+  return { ok: true };
+}
+
+export function initializeRaceRun(room: GameRoom): void {
+  if (!isRaceGame(room.gameId)) return;
+  const startedAt = Date.now();
+  const standings: RaceStanding[] = room.players.map((p) => ({
+    playerId: p.playerId,
+    name: p.name,
+    status: 'solving',
+    rank: null,
+    elapsedMs: null,
+  }));
+
+  if (room.gameId === 'cross-math') {
+    const s = room.state as CrossMathRaceState;
+    s.startedAt = startedAt;
+    s.standings = standings;
+    s.winnerName = null;
+  } else if (room.gameId === 'sliding-puzzle') {
+    const s = room.state as SlidingPuzzleRaceState;
+    s.startedAt = startedAt;
+    s.standings = standings;
+    s.winnerName = null;
+  }
+}
+
+function finalizeRaceIfOneRemains(room: GameRoom, state: CrossMathRaceState | SlidingPuzzleRaceState) {
+  const solving = state.standings.filter((st) => st.status === 'solving');
+  const finished = state.standings.filter((st) => st.status === 'finished');
+
+  // When only 1 solving player remains (provided at least 1 finished), that last remaining player loses
+  if (solving.length === 1 && finished.length >= 1) {
+    const last = solving[0];
+    const assignedRanks = state.standings.filter((st) => st.rank !== null).map((st) => st.rank as number);
+    let lowestAvailable = state.standings.length;
+    while (assignedRanks.includes(lowestAvailable) && lowestAvailable > 1) {
+      lowestAvailable -= 1;
+    }
+    last.status = 'lost';
+    last.rank = lowestAvailable;
+    last.elapsedMs = state.startedAt ? Date.now() - state.startedAt : 0;
+
+    const firstPlace = state.standings.find((st) => st.rank === 1);
+    state.winnerName = firstPlace?.name ?? null;
+    room.status = 'finished';
+    const winnerPlayer = room.players.find((p) => p.playerId === firstPlace?.playerId);
+    room.winnerRole = winnerPlayer?.role ?? null;
+  } else if (solving.length === 0 && state.standings.length > 0) {
+    const firstPlace = state.standings.find((st) => st.rank === 1);
+    state.winnerName = firstPlace?.name ?? null;
+    room.status = 'finished';
+  }
+}
+
+export function submitCrossMathSolve(
+  room: GameRoom,
+  playerId: string,
+  placements: { r: number; c: number; value: number }[],
+): { ok: boolean; error?: string } {
+  if (room.gameId !== 'cross-math' || room.status !== 'active') {
+    return { ok: false, error: 'Race not active' };
+  }
+  const state = room.state as CrossMathRaceState;
+  const entry = state.standings.find((st) => st.playerId === playerId);
+  if (!entry) return { ok: false, error: 'Not a race participant' };
+  if (entry.status !== 'solving') return { ok: false, error: 'Already completed' };
+
+  const valid = verifyCrossMathSubmission(state.puzzle, placements);
+  if (!valid) {
+    return { ok: false, error: 'Solution has incomplete or incorrect equations' };
+  }
+
+  const finishedCount = state.standings.filter((st) => st.status === 'finished').length;
+  entry.status = 'finished';
+  entry.rank = finishedCount + 1;
+  entry.elapsedMs = state.startedAt ? Math.max(100, Date.now() - state.startedAt) : 100;
+
+  finalizeRaceIfOneRemains(room, state);
+  return { ok: true };
+}
+
+export function submitSlidingSolve(
+  room: GameRoom,
+  playerId: string,
+  moveIndices: number[],
+): { ok: boolean; error?: string } {
+  if (room.gameId !== 'sliding-puzzle' || room.status !== 'active') {
+    return { ok: false, error: 'Race not active' };
+  }
+  const state = room.state as SlidingPuzzleRaceState;
+  const entry = state.standings.find((st) => st.playerId === playerId);
+  if (!entry) return { ok: false, error: 'Not a race participant' };
+  if (entry.status !== 'solving') return { ok: false, error: 'Already completed' };
+
+  const verified = verifySlidingMoveSequence(state.initialBoard, state.size, moveIndices);
+  if (!verified.valid) {
+    return { ok: false, error: 'Move sequence did not solve the shared board' };
+  }
+
+  const finishedCount = state.standings.filter((st) => st.status === 'finished').length;
+  entry.status = 'finished';
+  entry.rank = finishedCount + 1;
+  entry.moves = verified.totalSteps;
+  entry.elapsedMs = state.startedAt ? Math.max(100, Date.now() - state.startedAt) : 100;
+
+  finalizeRaceIfOneRemains(room, state);
+  return { ok: true };
+}
+
+export function forfeitRacePlayer(room: GameRoom, playerId: string): void {
+  if (!isRaceGame(room.gameId) || room.status !== 'active') return;
+  const state = room.state as CrossMathRaceState | SlidingPuzzleRaceState;
+  const entry = state.standings.find((st) => st.playerId === playerId);
+  if (!entry || entry.status !== 'solving') return;
+
+  const assigned = new Set(state.standings.filter((s) => s.rank !== null).map((s) => s.rank as number));
+  let bottomRank = state.standings.length;
+  while (assigned.has(bottomRank) && bottomRank > 1) {
+    bottomRank -= 1;
+  }
+  entry.status = 'lost';
+  entry.rank = bottomRank;
+  entry.elapsedMs = state.startedAt ? Date.now() - state.startedAt : 0;
+
+  // If only 1 solving racer remains after a forfeit (and nobody else finished yet), they win immediately
+  const stillSolving = state.standings.filter((st) => st.status === 'solving');
+  const alreadyFinished = state.standings.filter((st) => st.status === 'finished');
+  if (stillSolving.length === 1 && alreadyFinished.length === 0) {
+    const survivor = stillSolving[0];
+    survivor.status = 'finished';
+    survivor.rank = 1;
+    survivor.elapsedMs = state.startedAt ? Date.now() - state.startedAt : 0;
+    state.winnerName = survivor.name;
+    room.status = 'finished';
+    const winnerPlayer = room.players.find((p) => p.playerId === survivor.playerId);
+    room.winnerRole = winnerPlayer?.role ?? null;
+    return;
+  }
+
+  finalizeRaceIfOneRemains(room, state);
 }
 
 export function stepPongPhysics(room: GameRoom): void {

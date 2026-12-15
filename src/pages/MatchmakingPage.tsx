@@ -1,18 +1,28 @@
 import React, { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Loader2, Swords } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { KeyRound, Loader2, Swords } from 'lucide-react';
 import { OfflineGate } from '../components/OfflineGate';
 import { getGameBySlug } from '../games/catalog';
 import { resolveGameComponent } from '../games/registry';
 import { useMultiplayerRoom } from '../multiplayer/useMultiplayerRoom';
-import type { MultiplayerGameId } from '../multiplayer/roomEngine';
+import { isRaceGame, MATCHMAKING_GAME_IDS, type MultiplayerGameId } from '../multiplayer/roomEngine';
 import { useArcadeStore } from '../store/useArcadeStore';
+
+const MATCHMAKING_CARDS: { id: MultiplayerGameId; label: string }[] = [
+  { id: 'tic-tac-toe', label: 'Tic-Tac-Toe' },
+  { id: 'pixel-pong', label: 'Pixel Pong' },
+  { id: 'chess-arena', label: 'Chess Arena' },
+  { id: 'memory-match', label: 'Memory Match' },
+  { id: 'dots-and-boxes', label: 'Dots & Boxes' },
+];
 
 export const MatchmakingPage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const initialGame = (searchParams.get('game') as MultiplayerGameId) || 'tic-tac-toe';
+  const rawParam = searchParams.get('game') as MultiplayerGameId | null;
+  const requestedPrivateOnly = rawParam !== null && isRaceGame(rawParam);
+
   const [selectedGame, setSelectedGame] = useState<MultiplayerGameId>(
-    ['pixel-pong', 'tic-tac-toe', 'chess-arena'].includes(initialGame) ? initialGame : 'tic-tac-toe',
+    rawParam && MATCHMAKING_GAME_IDS.includes(rawParam) ? rawParam : 'tic-tac-toe',
   );
 
   const ownerId = useArcadeStore((s) => s.getOwnerId());
@@ -50,20 +60,28 @@ export const MatchmakingPage: React.FC = () => {
           )}
         </div>
 
+        {requestedPrivateOnly && !room && (
+          <div className="nb-card bg-[#FFE14D] p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="text-sm font-bold">
+              {rawParam === 'cross-math' ? 'Cross Math' : '15 Sliding Puzzle'} uses Private Rooms only (up to 14 players, Host starts).
+            </div>
+            <Link
+              to={`/room?game=${rawParam}`}
+              className="nb-btn bg-[#6685FF] text-white px-4 py-2 text-xs font-bold flex items-center gap-1.5"
+            >
+              <KeyRound className="w-4 h-4" /> Open Private Room
+            </Link>
+          </div>
+        )}
+
         {error && <div className="nb-card bg-[#FF70A6] p-4 font-bold text-sm">{error}</div>}
 
         {!room ? (
-          <div className="nb-card p-6 sm:p-8 bg-white max-w-xl space-y-5">
+          <div className="nb-card p-6 sm:p-8 bg-white max-w-2xl space-y-5">
             <div>
-              <label className="block font-mono text-xs font-bold mb-2">SELECT GAME</label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {(
-                  [
-                    { id: 'tic-tac-toe', label: 'Tic-Tac-Toe' },
-                    { id: 'pixel-pong', label: 'Pixel Pong' },
-                    { id: 'chess-arena', label: 'Chess Arena' },
-                  ] as const
-                ).map((g) => (
+              <label className="block font-mono text-xs font-bold mb-2">SELECT 1V1 GAME</label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {MATCHMAKING_CARDS.map((g) => (
                   <button
                     key={g.id}
                     onClick={() => setSelectedGame(g.id)}
@@ -111,7 +129,11 @@ export const MatchmakingPage: React.FC = () => {
               multiplayer={{
                 roomCode: room.code,
                 playerRole: me.role,
+                playerId: ownerId,
+                isHost: me.role === 'host',
                 opponentName: opponent?.name ?? 'Opponent',
+                players: room.players,
+                roomStatus: room.status,
                 sendAction,
                 latestServerState: room.state as unknown as Record<string, unknown>,
                 connected,

@@ -8,13 +8,25 @@ import { z } from 'zod';
 import { evaluateBoard } from './src/games/chessAiEngine.ts';
 import {
   applyChessMove,
+  applyDotsOnlineMove,
+  applyMemoryFlip,
   applyTicTacToeMove,
   createInitialGameState,
+  forfeitRacePlayer,
   generateRoomCode,
+  getMaxPlayersForGame,
+  initializeRaceRun,
+  isRaceGame,
+  resolveMemoryMismatch,
+  sanitizeRoomStateForClient,
   stepPongPhysics,
+  submitCrossMathSolve,
+  submitSlidingSolve,
+  supportsMatchmaking,
   type GameRoom,
   type MultiplayerGameId,
   type PongRoomState,
+  type RoomOptions,
 } from './src/multiplayer/roomEngine.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -53,18 +65,21 @@ app.use('/api', (req, res, next) => {
 // In-memory authoritative rooms & socket mapping
 const rooms = new Map<string, GameRoom>();
 const roomSockets = new Map<string, Map<string, WebSocket>>();
+const memoryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function serializeRoom(room: GameRoom) {
   return {
     code: room.code,
     gameId: room.gameId,
     isPrivate: room.isPrivate,
+    maxPlayers: room.maxPlayers,
+    options: room.options,
     status: room.status,
     countdown: room.countdown,
     players: room.players,
     winnerRole: room.winnerRole,
     rematchVotes: room.rematchVotes,
-    state: room.state,
+    state: sanitizeRoomStateForClient(room),
   };
 }
 
@@ -80,28 +95,37 @@ function broadcastRoom(code: string) {
   });
 }
 
-function startCountdownIfReady(room: GameRoom) {
-  if (room.players.length === 2 && room.players.every((p) => p.ready) && room.status === 'waiting') {
-    room.status = 'countdown';
-    room.countdown = 3;
-    broadcastRoom(room.code);
+function beginRoomCountdown(room: GameRoom) {
+  if (room.status !== 'waiting') return;
+  room.status = 'countdown';
+  room.countdown = 3;
+  broadcastRoom(room.code);
 
-    const interval = setInterval(() => {
-      const current = rooms.get(room.code);
-      if (!current || current.status !== 'countdown') {
-        clearInterval(interval);
-        return;
+  const interval = setInterval(() => {
+    const current = rooms.get(room.code);
+    if (!current || current.status !== 'countdown') {
+      clearInterval(interval);
+      return;
+    }
+    current.countdown -= 1;
+    if (current.countdown <= 0) {
+      clearInterval(interval);
+      current.status = 'active';
+      if (current.gameId === 'pixel-pong') {
+        (current.state as PongRoomState).status = 'active';
+      } else if (isRaceGame(current.gameId)) {
+        initializeRaceRun(current);
       }
-      current.countdown -= 1;
-      if (current.countdown <= 0) {
-        clearInterval(interval);
-        current.status = 'active';
-        if (current.gameId === 'pixel-pong') {
-          (current.state as PongRoomState).status = 'active';
-        }
-      }
-      broadcastRoom(current.code);
-    }, 800);
+    }
+    broadcastRoom(current.code);
+  }, 800);
+}
+
+function startCountdownIfReady(room: GameRoom) {
+  // Race rooms (Cross Math / Sliding Puzzle) only start when Host clicks Start
+  if (isRaceGame(room.gameId)) return;
+  if (room.players.length === 2 && room.players.every((p) => p.ready) && room.status === 'waiting') {
+    beginRoomCountdown(room);
   }
 }
 
@@ -112,7 +136,7 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/rooms', (_req, res) => {
   const openRooms = Array.from(rooms.values())
-    .filter((r) => !r.isPrivate && r.status === 'waiting' && r.players.length < 2)
+    .filter((r) => !r.isPrivate && r.status === 'waiting' && r.players.length < r.maxPlayers)
     .map((r) => ({
       code: r.code,
       gameId: r.gameId,
@@ -142,6 +166,7 @@ app.post('/api/multiplayer/validate-room', (req, res) => {
     exists: true,
     gameId: room.gameId,
     playersCount: room.players.length,
+    maxPlayers: room.maxPlayers,
     status: room.status,
   });
 });
@@ -369,14 +394,42 @@ server.on('upgrade', (request, socket, head) => {
   }
 });
 
+const RoomOptionsSchema = z
+  .object({
+    memoryPairs: z.union([z.literal(8), z.literal(10), z.literal(18)]).optional(),
+    dotsSize: z.union([z.literal(4), z.literal(5), z.literal(6)]).optional(),
+    crossDifficulty: z.enum(['easy', 'medium', 'hard']).optional(),
+    slidingSize: z.union([z.literal(3), z.literal(4), z.literal(5)]).optional(),
+  })
+  .optional();
+
 const WsJoinSchema = z.object({
   type: z.enum(['create_room', 'join_room', 'matchmake']),
-  gameId: z.enum(['pixel-pong', 'tic-tac-toe', 'chess-arena']).optional(),
+  gameId: z
+    .enum([
+      'pixel-pong',
+      'tic-tac-toe',
+      'chess-arena',
+      'memory-match',
+      'dots-and-boxes',
+      'cross-math',
+      'sliding-puzzle',
+    ])
+    .optional(),
   code: z.string().max(12).optional(),
   isPrivate: z.boolean().optional(),
+  options: RoomOptionsSchema,
   playerId: z.string().min(2).max(128),
   playerName: z.string().min(1).max(32),
 });
+
+function clearMemoryTimer(code: string) {
+  const t = memoryTimers.get(code);
+  if (t) {
+    clearTimeout(t);
+    memoryTimers.delete(code);
+  }
+}
 
 wss.on('connection', (ws) => {
   let boundRoomCode: string | null = null;
@@ -393,28 +446,41 @@ wss.on('connection', (ws) => {
           return;
         }
         const { type, playerId, playerName } = parsed.data;
+        const cleanOptions: RoomOptions = parsed.data.options ?? {};
         let room: GameRoom | undefined;
 
         if (type === 'create_room') {
           const gameId: MultiplayerGameId = parsed.data.gameId ?? 'tic-tac-toe';
           let code = generateRoomCode();
           while (rooms.has(code)) code = generateRoomCode();
+          const forcePrivate = isRaceGame(gameId);
           room = {
             code,
             gameId,
-            isPrivate: Boolean(parsed.data.isPrivate),
+            isPrivate: forcePrivate ? true : Boolean(parsed.data.isPrivate),
+            maxPlayers: getMaxPlayersForGame(gameId),
+            options: cleanOptions,
             status: 'waiting',
             countdown: 0,
-            players: [{ playerId, name: playerName, role: 'host', ready: false, connected: true }],
+            players: [{ playerId, name: playerName, role: 'host', ready: forcePrivate, connected: true }],
             winnerRole: null,
             rematchVotes: [],
-            state: createInitialGameState(gameId),
+            state: createInitialGameState(gameId, cleanOptions),
             createdAt: Date.now(),
           };
           rooms.set(code, room);
           roomSockets.set(code, new Map());
         } else if (type === 'matchmake') {
           const gameId: MultiplayerGameId = parsed.data.gameId ?? 'tic-tac-toe';
+          if (!supportsMatchmaking(gameId)) {
+            ws.send(
+              JSON.stringify({
+                type: 'error',
+                message: 'Quick Matchmaking is not available for this game. Use a Private Room instead.',
+              }),
+            );
+            return;
+          }
           room = Array.from(rooms.values()).find(
             (r) =>
               !r.isPrivate &&
@@ -430,12 +496,14 @@ wss.on('connection', (ws) => {
               code,
               gameId,
               isPrivate: false,
+              maxPlayers: 2,
+              options: cleanOptions,
               status: 'waiting',
               countdown: 0,
               players: [{ playerId, name: playerName, role: 'host', ready: true, connected: true }],
               winnerRole: null,
               rematchVotes: [],
-              state: createInitialGameState(gameId),
+              state: createInitialGameState(gameId, cleanOptions),
               createdAt: Date.now(),
             };
             rooms.set(code, room);
@@ -454,11 +522,20 @@ wss.on('connection', (ws) => {
           if (existingPlayer) {
             existingPlayer.connected = true;
             existingPlayer.disconnectedAt = undefined;
-          } else if (room.players.length >= 2) {
-            ws.send(JSON.stringify({ type: 'error', message: 'Room is full' }));
+          } else if (room.status !== 'waiting') {
+            ws.send(JSON.stringify({ type: 'error', message: 'Match already in progress' }));
+            return;
+          } else if (room.players.length >= room.maxPlayers) {
+            ws.send(JSON.stringify({ type: 'error', message: `Room is full (max ${room.maxPlayers} players)` }));
             return;
           } else {
-            room.players.push({ playerId, name: playerName, role: 'guest', ready: false, connected: true });
+            room.players.push({
+              playerId,
+              name: playerName,
+              role: 'guest',
+              ready: isRaceGame(room.gameId),
+              connected: true,
+            });
           }
         }
 
@@ -476,13 +553,63 @@ wss.on('connection', (ws) => {
       const room = rooms.get(boundRoomCode);
       if (!room) return;
 
+      if (msg.type === 'leave_room') {
+        roomSockets.get(room.code)?.delete(boundPlayerId);
+        if (room.status === 'waiting') {
+          room.players = room.players.filter((p) => p.playerId !== boundPlayerId);
+          if (room.players.length > 0 && !room.players.some((p) => p.role === 'host')) {
+            room.players[0].role = 'host';
+          }
+        } else if (room.status === 'active' && isRaceGame(room.gameId)) {
+          forfeitRacePlayer(room, boundPlayerId);
+        } else {
+          const p = room.players.find((pl) => pl.playerId === boundPlayerId);
+          if (p) {
+            p.connected = false;
+            p.disconnectedAt = Date.now();
+          }
+        }
+        broadcastRoom(room.code);
+        boundRoomCode = null;
+        boundPlayerId = null;
+        return;
+      }
+
       if (msg.type === 'toggle_ready') {
+        if (isRaceGame(room.gameId)) return;
         const player = room.players.find((p) => p.playerId === boundPlayerId);
         if (player && room.status === 'waiting') {
           player.ready = !player.ready;
           broadcastRoom(room.code);
           startCountdownIfReady(room);
         }
+        return;
+      }
+
+      if (msg.type === 'update_room_options') {
+        const player = room.players.find((p) => p.playerId === boundPlayerId);
+        const parsedOpts = RoomOptionsSchema.safeParse(msg.options);
+        if (!player || player.role !== 'host' || room.status !== 'waiting' || !parsedOpts.success) {
+          return;
+        }
+        room.options = { ...(room.options ?? {}), ...(parsedOpts.data ?? {}) };
+        room.state = createInitialGameState(room.gameId, room.options);
+        broadcastRoom(room.code);
+        return;
+      }
+
+      if (msg.type === 'start_match') {
+        const player = room.players.find((p) => p.playerId === boundPlayerId);
+        if (!player || player.role !== 'host') {
+          ws.send(JSON.stringify({ type: 'error', message: 'Only the Host can start the match.' }));
+          return;
+        }
+        if (room.status !== 'waiting') return;
+        if (room.players.length < 2) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Need at least 2 players to start.' }));
+          return;
+        }
+        beginRoomCountdown(room);
         return;
       }
 
@@ -495,6 +622,62 @@ wss.on('connection', (ws) => {
 
       if (msg.type === 'chess_move') {
         const res = applyChessMove(room, boundPlayerId, String(msg.from), String(msg.to), String(msg.promotion ?? 'q'));
+        if (!res.ok) ws.send(JSON.stringify({ type: 'error', message: res.error }));
+        else broadcastRoom(room.code);
+        return;
+      }
+
+      if (msg.type === 'memory_flip') {
+        const res = applyMemoryFlip(room, boundPlayerId, Number(msg.index));
+        if (!res.ok) {
+          ws.send(JSON.stringify({ type: 'error', message: res.error }));
+          return;
+        }
+        broadcastRoom(room.code);
+        if (res.needsMismatchReset) {
+          clearMemoryTimer(room.code);
+          const targetCode = room.code;
+          memoryTimers.set(
+            targetCode,
+            setTimeout(() => {
+              memoryTimers.delete(targetCode);
+              const r = rooms.get(targetCode);
+              if (r && resolveMemoryMismatch(r)) {
+                broadcastRoom(targetCode);
+              }
+            }, 850),
+          );
+        }
+        return;
+      }
+
+      if (msg.type === 'dots_move') {
+        const orientation = msg.orientation === 'h' || msg.orientation === 'v' ? msg.orientation : null;
+        if (!orientation) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Invalid move orientation' }));
+          return;
+        }
+        const res = applyDotsOnlineMove(room, boundPlayerId, {
+          orientation,
+          r: Number(msg.r),
+          c: Number(msg.c),
+        });
+        if (!res.ok) ws.send(JSON.stringify({ type: 'error', message: res.error }));
+        else broadcastRoom(room.code);
+        return;
+      }
+
+      if (msg.type === 'cross_math_solve') {
+        const placements = Array.isArray(msg.placements) ? msg.placements : [];
+        const res = submitCrossMathSolve(room, boundPlayerId, placements);
+        if (!res.ok) ws.send(JSON.stringify({ type: 'error', message: res.error }));
+        else broadcastRoom(room.code);
+        return;
+      }
+
+      if (msg.type === 'sliding_solve') {
+        const moveIndices = Array.isArray(msg.moveIndices) ? msg.moveIndices.map(Number) : [];
+        const res = submitSlidingSolve(room, boundPlayerId, moveIndices);
         if (!res.ok) ws.send(JSON.stringify({ type: 'error', message: res.error }));
         else broadcastRoom(room.code);
         return;
@@ -522,11 +705,26 @@ wss.on('connection', (ws) => {
 
       if (msg.type === 'rematch') {
         if (room.status !== 'finished') return;
+        if (isRaceGame(room.gameId)) {
+          const player = room.players.find((p) => p.playerId === boundPlayerId);
+          if (!player || player.role !== 'host') {
+            ws.send(JSON.stringify({ type: 'error', message: 'Only the Host can start a new race.' }));
+            return;
+          }
+          room.state = createInitialGameState(room.gameId, room.options);
+          room.winnerRole = null;
+          room.rematchVotes = [];
+          room.status = 'waiting';
+          broadcastRoom(room.code);
+          return;
+        }
+
         if (!room.rematchVotes.includes(boundPlayerId)) {
           room.rematchVotes.push(boundPlayerId);
         }
         if (room.rematchVotes.length >= 2) {
-          room.state = createInitialGameState(room.gameId);
+          clearMemoryTimer(room.code);
+          room.state = createInitialGameState(room.gameId, room.options);
           room.winnerRole = null;
           room.rematchVotes = [];
           room.status = 'waiting';
@@ -563,10 +761,23 @@ setInterval(() => {
       stepPongPhysics(room);
       broadcastRoom(code);
     }
+
+    if (room.status === 'active' && isRaceGame(room.gameId)) {
+      let changed = false;
+      for (const p of room.players) {
+        if (!p.connected && p.disconnectedAt && now - p.disconnectedAt > 25000) {
+          forfeitRacePlayer(room, p.playerId);
+          changed = true;
+        }
+      }
+      if (changed) broadcastRoom(code);
+    }
+
     const allDisconnectedLong =
       room.players.length > 0 &&
       room.players.every((p) => !p.connected && p.disconnectedAt && now - p.disconnectedAt > 30000);
     if (allDisconnectedLong || now - room.createdAt > 1000 * 60 * 60) {
+      clearMemoryTimer(code);
       rooms.delete(code);
       roomSockets.delete(code);
     }

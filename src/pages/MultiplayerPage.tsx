@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { KeyRound, RefreshCw, Swords, Users } from 'lucide-react';
+import { KeyRound, RefreshCw, Swords, Trophy, Users } from 'lucide-react';
 import { OfflineGate } from '../components/OfflineGate';
 import { GAME_CATALOG } from '../games/catalog';
 import { GameArtwork } from '../components/GameArtwork';
+import { isRaceGame, type MultiplayerGameId } from '../multiplayer/roomEngine';
 
 interface PublicRoomSummary {
   code: string;
@@ -14,6 +15,8 @@ interface PublicRoomSummary {
 
 export const MultiplayerPage: React.FC = () => {
   const mpGames = GAME_CATALOG.filter((g) => g.multiplayerSupported);
+  const duelGames = mpGames.filter((g) => !isRaceGame(g.slug as MultiplayerGameId));
+  const raceGames = mpGames.filter((g) => isRaceGame(g.slug as MultiplayerGameId));
   const [rooms, setRooms] = useState<PublicRoomSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -43,7 +46,7 @@ export const MultiplayerPage: React.FC = () => {
           <div>
             <h1 className="font-display text-3xl sm:text-4xl">Multiplayer Arena</h1>
             <p className="mt-2 text-sm text-white/90 max-w-2xl">
-              Real-time server-authoritative WebSocket matches. Every move and physics tick is validated on the server.
+              Real-time server-authoritative WebSocket matches for 1v1 duels and private up-to-14 player speed races.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -59,7 +62,7 @@ export const MultiplayerPage: React.FC = () => {
         <section className="space-y-4">
           <h2 className="font-display text-2xl">Online 1v1 Titles</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {mpGames.map((game) => (
+            {duelGames.map((game) => (
               <div key={game.id} className="nb-card overflow-hidden flex flex-col">
                 <div className="aspect-[4/3] border-b-[3px] border-[#171717]">
                   <GameArtwork game={game} />
@@ -89,6 +92,51 @@ export const MultiplayerPage: React.FC = () => {
           </div>
         </section>
 
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-2xl flex items-center gap-2">
+              <Trophy className="w-6 h-6" /> Private Puzzle Races (Up to 14 Players)
+            </h2>
+            <span className="font-mono text-xs font-bold bg-[#FFE14D] nb-border-2 px-3 py-1">
+              PRIVATE ROOMS ONLY · HOST STARTS · LAST PLAYER LOSES
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {raceGames.map((game) => (
+              <div key={game.id} className="nb-card overflow-hidden flex flex-col sm:flex-row">
+                <div className="sm:w-52 aspect-[4/3] sm:aspect-auto border-b-[3px] sm:border-b-0 sm:border-r-[3px] border-[#171717] shrink-0">
+                  <GameArtwork game={game} />
+                </div>
+                <div className="p-5 flex-1 flex flex-col justify-between gap-4 bg-white">
+                  <div>
+                    <h3 className="font-display text-xl">{game.title}</h3>
+                    <p className="text-xs font-mono text-neutral-600 mt-1">
+                      Up to 14 Players · Identical Shared Puzzle · Private Solving
+                    </p>
+                    <p className="text-xs text-neutral-700 mt-2">
+                      First to solve places 1st, then 2nd, 3rd... Last unsolved player loses when everyone else finishes.
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Link
+                      to={`/room?game=${game.slug}`}
+                      className="nb-btn bg-[#6685FF] text-white px-4 py-2 text-xs font-bold flex-1 text-center flex items-center justify-center gap-1.5"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" /> Create Private Room
+                    </Link>
+                    <Link
+                      to={`/room?join=1&game=${game.slug}`}
+                      className="nb-btn bg-[#B7F7A8] px-4 py-2 text-xs font-bold text-center"
+                    >
+                      Join Code
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
         <section className="nb-card p-6 bg-white space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-xl flex items-center gap-2">
@@ -102,7 +150,7 @@ export const MultiplayerPage: React.FC = () => {
             <p className="font-mono text-sm text-neutral-600">Checking active lobbies...</p>
           ) : rooms.length === 0 ? (
             <p className="text-sm text-neutral-600">
-              No public lobbies waiting right now. Start a Quick Match or create a Private Room to invite a friend.
+              No public lobbies waiting right now. Start a Quick Match or create a Private Room to invite friends.
             </p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">

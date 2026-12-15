@@ -44,7 +44,11 @@ export interface ArcadeGameInstance {
 export interface MultiplayerContextProps {
   roomCode: string;
   playerRole: 'host' | 'guest';
+  playerId?: string;
+  isHost?: boolean;
   opponentName: string;
+  players?: { playerId: string; name: string; role: 'host' | 'guest'; ready: boolean; connected: boolean }[];
+  roomStatus?: 'waiting' | 'countdown' | 'active' | 'finished';
   sendAction: (action: Record<string, unknown>) => void;
   latestServerState: Record<string, unknown> | null;
   connected: boolean;

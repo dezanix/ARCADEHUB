@@ -14,120 +14,47 @@ import {
 } from 'lucide-react';
 import { useGameSdkBridge, type GameComponentProps, type GameLifecycleStatus } from '../sdk/ArcadeGameSDK';
 import { soundFx } from '../sdk/soundFx';
+import type { RaceStanding, SlidingPuzzleRaceState } from '../multiplayer/roomEngine';
+import {
+  canSlideTile,
+  countInversions,
+  createSolvedBoard,
+  isSolvable,
+  isSolved,
+  shuffleBoard,
+  slideTileAt,
+  type PuzzleSize,
+} from './slidingPuzzleEngine';
 
-export type PuzzleSize = 3 | 4 | 5;
-
-export function createSolvedBoard(size: PuzzleSize): number[] {
-  const total = size * size;
-  const board: number[] = [];
-  for (let i = 1; i < total; i++) board.push(i);
-  board.push(0);
-  return board;
-}
-
-export function countInversions(board: number[]): number {
-  let inv = 0;
-  for (let i = 0; i < board.length; i++) {
-    if (board[i] === 0) continue;
-    for (let j = i + 1; j < board.length; j++) {
-      if (board[j] !== 0 && board[i] > board[j]) inv++;
-    }
-  }
-  return inv;
-}
-
-export function isSolvable(board: number[], size: PuzzleSize): boolean {
-  const inversions = countInversions(board);
-  if (size % 2 === 1) {
-    return inversions % 2 === 0;
-  }
-  const blankIdx = board.indexOf(0);
-  const blankRowFromBottom = size - Math.floor(blankIdx / size);
-  if (blankRowFromBottom % 2 === 0) {
-    return inversions % 2 === 1;
-  }
-  return inversions % 2 === 0;
-}
-
-export function isSolved(board: number[]): boolean {
-  for (let i = 0; i < board.length - 1; i++) {
-    if (board[i] !== i + 1) return false;
-  }
-  return board[board.length - 1] === 0;
-}
-
-export function shuffleBoard(size: PuzzleSize): number[] {
-  const total = size * size;
-  const nums = Array.from({ length: total }, (_, i) => i);
-  for (let attempt = 0; attempt < 30; attempt++) {
-    for (let i = nums.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [nums[i], nums[j]] = [nums[j], nums[i]];
-    }
-    if (!isSolvable(nums, size)) {
-      // Swap two non-blank tiles to flip parity
-      const a = nums[0] === 0 ? 2 : 0;
-      const b = nums[1] === 0 ? 2 : 1;
-      [nums[a], nums[b]] = [nums[b], nums[a]];
-    }
-    if (!isSolved(nums)) {
-      return [...nums];
-    }
-  }
-  return createSolvedBoard(size);
-}
-
-export function canSlideTile(board: number[], size: PuzzleSize, index: number): boolean {
-  const blankIdx = board.indexOf(0);
-  if (index === blankIdx || index < 0 || index >= board.length) return false;
-  const r1 = Math.floor(index / size);
-  const c1 = index % size;
-  const r2 = Math.floor(blankIdx / size);
-  const c2 = blankIdx % size;
-  return r1 === r2 || c1 === c2;
-}
-
-export function slideTileAt(
-  board: number[],
-  size: PuzzleSize,
-  index: number,
-): { board: number[]; steps: number } | null {
-  const blankIdx = board.indexOf(0);
-  if (index === blankIdx || index < 0 || index >= board.length) return null;
-
-  const r = Math.floor(index / size);
-  const c = index % size;
-  const br = Math.floor(blankIdx / size);
-  const bc = blankIdx % size;
-
-  if (r !== br && c !== bc) return null;
-
-  const next = [...board];
-  let steps = 0;
-
-  if (r === br) {
-    const dir = c < bc ? -1 : 1;
-    for (let col = bc; col !== c; col += dir) {
-      next[r * size + col] = next[r * size + col + dir];
-      steps++;
-    }
-    next[index] = 0;
-  } else {
-    const dir = r < br ? -1 : 1;
-    for (let row = br; row !== r; row += dir) {
-      next[row * size + c] = next[(row + dir) * size + c];
-      steps++;
-    }
-    next[index] = 0;
-  }
-
-  return { board: next, steps };
-}
+export {
+  canSlideTile,
+  countInversions,
+  createSolvedBoard,
+  isSolvable,
+  isSolved,
+  shuffleBoard,
+  slideTileAt,
+};
+export type { PuzzleSize };
 
 function formatDuration(totalSec: number): string {
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function formatMs(ms: number | null): string {
+  if (ms === null) return '--';
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function formatRankLabel(rank: number | null, status: RaceStanding['status']): string {
+  if (status === 'lost') return 'LOST';
+  if (!rank) return 'SOLVING';
+  if (rank === 1) return '1st';
+  if (rank === 2) return '2nd';
+  if (rank === 3) return '3rd';
+  return `${rank}th`;
 }
 
 function computePuzzleScore(size: PuzzleSize, moves: number, seconds: number): number {
@@ -143,6 +70,7 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
   onScoreUpdate,
   onSaveSnapshot,
   onMatchFinish,
+  multiplayer,
 }) => {
   const initialSize: PuzzleSize =
     savedState?.size === 3 || savedState?.size === 4 || savedState?.size === 5
@@ -163,6 +91,44 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const finishedRef = useRef(false);
+  const raceSeedRef = useRef<number | null>(null);
+  const moveIndicesRef = useRef<number[]>([]);
+
+  const remoteRace = multiplayer?.latestServerState as SlidingPuzzleRaceState | undefined;
+  const myStanding = useMemo(
+    () => remoteRace?.standings?.find((s) => s.playerId === multiplayer?.playerId),
+    [remoteRace?.standings, multiplayer?.playerId],
+  );
+
+  // Sync shared identical starting board when online race starts
+  useEffect(() => {
+    if (!multiplayer || !remoteRace || !Array.isArray(remoteRace.initialBoard)) return;
+    const seed = remoteRace.startedAt ?? -1;
+    if (seed !== raceSeedRef.current) {
+      raceSeedRef.current = seed;
+      moveIndicesRef.current = [];
+      finishedRef.current = false;
+      setSize(remoteRace.size);
+      setBoard([...remoteRace.initialBoard]);
+      setMoves(0);
+      setElapsedSec(0);
+      setHistory([]);
+      setLastScore(0);
+      setStatus('PLAYING');
+    }
+  }, [multiplayer, remoteRace]);
+
+  useEffect(() => {
+    if (!multiplayer || !remoteRace) return;
+    if (
+      multiplayer.roomStatus === 'finished' ||
+      myStanding?.status === 'finished' ||
+      myStanding?.status === 'lost'
+    ) {
+      setStatus('GAME_OVER');
+      finishedRef.current = true;
+    }
+  }, [multiplayer, remoteRace, myStanding?.status]);
 
   const correctCount = useMemo(() => {
     let count = 0;
@@ -174,6 +140,7 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
 
   const startNewGame = useCallback(
     (nextSize: PuzzleSize = size) => {
+      if (multiplayer) return;
       setSize(nextSize);
       setBoard(shuffleBoard(nextSize));
       setMoves(0);
@@ -185,7 +152,7 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
       onScoreUpdate(0);
       soundFx.move();
     },
-    [size, onScoreUpdate],
+    [size, onScoreUpdate, multiplayer],
   );
 
   useGameSdkBridge({
@@ -193,19 +160,22 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
     status,
     score: lastScore > 0 ? lastScore : correctCount * 25,
     onStart: () => startNewGame(size),
-    onPause: () => setStatus((s) => (s === 'PLAYING' ? 'PAUSED' : s)),
-    onResume: () => setStatus((s) => (s === 'PAUSED' ? 'PLAYING' : s)),
+    onPause: () => {
+      if (!multiplayer) setStatus((s) => (s === 'PLAYING' ? 'PAUSED' : s));
+    },
+    onResume: () => {
+      if (!multiplayer) setStatus((s) => (s === 'PAUSED' ? 'PLAYING' : s));
+    },
     onRegisterSdk,
   });
 
-  // Live timer while actively solving
   useEffect(() => {
-    if (status !== 'PLAYING' || moves === 0) return;
+    if (status !== 'PLAYING' || (!multiplayer && moves === 0)) return;
     const timer = window.setInterval(() => {
       setElapsedSec((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [status, moves]);
+  }, [status, moves, multiplayer]);
 
   const commitSlide = useCallback(
     (index: number) => {
@@ -214,7 +184,11 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
       if (!result) return;
 
       const nextMoves = moves + result.steps;
-      setHistory((prev) => [...prev.slice(-39), { board, moves }]);
+      if (multiplayer) {
+        moveIndicesRef.current = [...moveIndicesRef.current, index];
+      } else {
+        setHistory((prev) => [...prev.slice(-39), { board, moves }]);
+      }
       setBoard(result.board);
       setMoves(nextMoves);
       soundFx.move();
@@ -231,17 +205,25 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
         onScoreUpdate(finalScore);
         setStatus('GAME_OVER');
         soundFx.win();
-        onMatchFinish({
-          score: finalScore,
-          durationSec: Math.max(5, elapsedSec),
-          won: true,
-          mode: 'single',
-        });
+
+        if (multiplayer) {
+          multiplayer.sendAction({
+            type: 'sliding_solve',
+            moveIndices: moveIndicesRef.current,
+          });
+        } else {
+          onMatchFinish({
+            score: finalScore,
+            durationSec: Math.max(5, elapsedSec),
+            won: true,
+            mode: 'single',
+          });
+        }
       } else {
         onScoreUpdate(nextCorrect * 25);
       }
     },
-    [board, size, moves, elapsedSec, status, onScoreUpdate, onMatchFinish],
+    [board, size, moves, elapsedSec, status, onScoreUpdate, onMatchFinish, multiplayer],
   );
 
   const slideByDirection = useCallback(
@@ -251,7 +233,6 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
       const br = Math.floor(blankIdx / size);
       const bc = blankIdx % size;
 
-      // Pressing ArrowUp slides the tile BELOW the blank UP into the blank
       let targetRow = br;
       let targetCol = bc;
       if (dir === 'up') targetRow = br + 1;
@@ -267,13 +248,13 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
   );
 
   const handleUndo = useCallback(() => {
-    if (history.length === 0 || status !== 'PLAYING') return;
+    if (multiplayer || history.length === 0 || status !== 'PLAYING') return;
     const prev = history[history.length - 1];
     setHistory((h) => h.slice(0, -1));
     setBoard(prev.board);
     setMoves(prev.moves);
     soundFx.move();
-  }, [history, status]);
+  }, [history, status, multiplayer]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -299,68 +280,119 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
 
   const totalTiles = size * size - 1;
 
+  const sortedStandings = useMemo(() => {
+    const list = [...(remoteRace?.standings ?? [])];
+    return list.sort((a, b) => {
+      if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
+      if (a.rank !== null) return -1;
+      if (b.rank !== null) return 1;
+      return 0;
+    });
+  }, [remoteRace?.standings]);
+
+  const solvingRemaining = sortedStandings.filter((s) => s.status === 'solving').length;
+
   return (
     <div className="w-full max-w-[680px] flex flex-col items-center gap-5 select-none">
-      {/* Top Controls & Size Switcher */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 bg-[#FFFDF5] nb-border-2 p-1">
-          {([3, 4, 5] as PuzzleSize[]).map((gridSize) => (
-            <button
-              key={gridSize}
-              type="button"
-              onClick={() => startNewGame(gridSize)}
-              className={`px-3 py-1.5 font-mono text-xs font-bold transition-colors ${
-                size === gridSize
-                  ? 'bg-[#FFE14D] text-[#171717] border-2 border-[#171717]'
-                  : 'text-neutral-700 hover:bg-white'
-              }`}
-            >
-              {gridSize}×{gridSize} {gridSize === 4 ? '(15)' : ''}
-            </button>
-          ))}
-        </div>
+      {/* Top Controls & Size Switcher (Solo only) */}
+      {!multiplayer ? (
+        <div className="w-full flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 bg-[#FFFDF5] nb-border-2 p-1">
+            {([3, 4, 5] as PuzzleSize[]).map((gridSize) => (
+              <button
+                key={gridSize}
+                type="button"
+                onClick={() => startNewGame(gridSize)}
+                className={`px-3 py-1.5 font-mono text-xs font-bold transition-colors ${
+                  size === gridSize
+                    ? 'bg-[#FFE14D] text-[#171717] border-2 border-[#171717]'
+                    : 'text-neutral-700 hover:bg-white'
+                }`}
+              >
+                {gridSize}×{gridSize} {gridSize === 4 ? '(15)' : ''}
+              </button>
+            ))}
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={history.length === 0 || status !== 'PLAYING'}
-            className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
-          >
-            <Undo2 className="w-3.5 h-3.5" /> Undo
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatus((s) => (s === 'PAUSED' ? 'PLAYING' : s === 'PLAYING' ? 'PAUSED' : s))}
-            disabled={status === 'GAME_OVER'}
-            className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
-          >
-            {status === 'PAUSED' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            {status === 'PAUSED' ? 'Resume' : 'Pause'}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onSaveSnapshot(
-                { size, board, moves, elapsedSec },
-                correctCount * 25,
-                `${size}×${size} (${moves} moves)`,
-              )
-            }
-            disabled={status === 'GAME_OVER'}
-            className="nb-btn bg-[#B7F7A8] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
-          >
-            <Save className="w-3.5 h-3.5" /> Save
-          </button>
-          <button
-            type="button"
-            onClick={() => startNewGame(size)}
-            className="nb-btn bg-[#FFE14D] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5"
-          >
-            <Shuffle className="w-3.5 h-3.5" /> Shuffle
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={history.length === 0 || status !== 'PLAYING'}
+              className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+            >
+              <Undo2 className="w-3.5 h-3.5" /> Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatus((s) => (s === 'PAUSED' ? 'PLAYING' : s === 'PLAYING' ? 'PAUSED' : s))}
+              disabled={status === 'GAME_OVER'}
+              className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+            >
+              {status === 'PAUSED' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+              {status === 'PAUSED' ? 'Resume' : 'Pause'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onSaveSnapshot(
+                  { size, board, moves, elapsedSec },
+                  correctCount * 25,
+                  `${size}×${size} (${moves} moves)`,
+                )
+              }
+              disabled={status === 'GAME_OVER'}
+              className="nb-btn bg-[#B7F7A8] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+            >
+              <Save className="w-3.5 h-3.5" /> Save
+            </button>
+            <button
+              type="button"
+              onClick={() => startNewGame(size)}
+              className="nb-btn bg-[#FFE14D] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5"
+            >
+              <Shuffle className="w-3.5 h-3.5" /> Shuffle
+            </button>
+          </div>
         </div>
-      </div>
+      ) : (
+        sortedStandings.length > 0 && (
+          <div className="w-full nb-border-2 bg-[#FFFDF5] p-3 space-y-2">
+            <div className="flex items-center justify-between font-mono text-[11px] font-bold text-neutral-600">
+              <span>{size}×{size} RACE STANDINGS (BOARDS ARE PRIVATE)</span>
+              <span>{solvingRemaining} STILL SOLVING</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {sortedStandings.map((st) => {
+                const isMe = st.playerId === multiplayer.playerId;
+                const pillBg =
+                  st.status === 'lost'
+                    ? 'bg-[#FF70A6] text-[#171717]'
+                    : st.rank === 1
+                      ? 'bg-[#FFE14D] text-[#171717]'
+                      : st.status === 'finished'
+                        ? 'bg-[#B7F7A8] text-[#171717]'
+                        : 'bg-white text-neutral-700';
+                return (
+                  <div
+                    key={st.playerId}
+                    className={`nb-border-2 px-2.5 py-1 font-mono text-xs font-bold flex items-center gap-1.5 ${pillBg} ${
+                      isMe ? 'ring-2 ring-[#6685FF]' : ''
+                    }`}
+                  >
+                    <span>{formatRankLabel(st.rank, st.status)}</span>
+                    <span>·</span>
+                    <span>{isMe ? `${st.name} (YOU)` : st.name}</span>
+                    {st.status !== 'solving' && st.elapsedMs !== null && (
+                      <span className="text-[10px] opacity-80">({formatMs(st.elapsedMs)})</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )
+      )}
 
       {/* Live Metrics Bar */}
       <div className="w-full grid grid-cols-3 gap-3">
@@ -451,7 +483,7 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
         </div>
 
         {/* Pause Curtain */}
-        {status === 'PAUSED' && (
+        {!multiplayer && status === 'PAUSED' && (
           <div className="absolute inset-0 bg-[#171717]/90 flex flex-col items-center justify-center p-6 text-center z-10">
             <h3 className="font-display text-3xl text-[#FFE14D] mb-2">PUZZLE PAUSED</h3>
             <p className="font-mono text-xs text-neutral-300 mb-5">Timer paused at {formatDuration(elapsedSec)}</p>
@@ -465,21 +497,81 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
           </div>
         )}
 
-        {/* Solved Victory Curtain */}
+        {/* Solved Victory / Online Race Curtain */}
         {status === 'GAME_OVER' && (
-          <div className="absolute inset-0 bg-[#FFE14D]/95 flex flex-col items-center justify-center p-6 text-center z-10 border-[3px] border-[#171717]">
-            <Trophy className="w-12 h-12 text-[#171717] mb-2" />
-            <h3 className="font-display text-3xl sm:text-4xl text-[#171717]">PUZZLE SOLVED</h3>
-            <p className="font-mono text-xs sm:text-sm font-bold text-[#171717] mt-2 mb-5">
-              {moves} moves · {formatDuration(elapsedSec)} · Score {lastScore}
-            </p>
-            <button
-              type="button"
-              onClick={() => startNewGame(size)}
-              className="nb-btn bg-[#171717] text-[#FFE14D] px-6 py-2.5 text-sm font-bold flex items-center gap-2"
-            >
-              <RotateCcw className="w-4 h-4" /> Play Again
-            </button>
+          <div className="absolute inset-0 bg-[#FFE14D]/95 flex flex-col items-center justify-center p-5 sm:p-6 text-center z-10 border-[3px] border-[#171717] overflow-y-auto">
+            {multiplayer ? (
+              <>
+                <Trophy className="w-11 h-11 text-[#171717] mb-2" />
+                <h3 className="font-display text-2xl sm:text-3xl text-[#171717]">
+                  {myStanding?.status === 'lost'
+                    ? 'YOU LOST (LAST UNSOLVED)'
+                    : myStanding?.rank === 1
+                      ? '1ST PLACE — WINNER!'
+                      : `${formatRankLabel(myStanding?.rank ?? null, myStanding?.status ?? 'finished')} PLACE!`}
+                </h3>
+                <p className="font-mono text-xs font-bold text-[#171717] mt-1 mb-3">
+                  {multiplayer.roomStatus === 'finished'
+                    ? 'Final Race Podium'
+                    : `${solvingRemaining} player(s) still solving...`}
+                </p>
+
+                <div className="w-full max-w-sm space-y-1.5 mb-4 text-left">
+                  {sortedStandings.map((st) => (
+                    <div
+                      key={st.playerId}
+                      className={`nb-border-2 px-3 py-1.5 flex items-center justify-between font-mono text-xs font-bold ${
+                        st.status === 'lost'
+                          ? 'bg-[#FF70A6]'
+                          : st.rank === 1
+                            ? 'bg-[#B7F7A8]'
+                            : 'bg-white'
+                      }`}
+                    >
+                      <span>
+                        {formatRankLabel(st.rank, st.status)} · {st.name}
+                        {st.playerId === multiplayer.playerId ? ' (YOU)' : ''}
+                      </span>
+                      <span>
+                        {st.status === 'solving'
+                          ? 'Solving...'
+                          : `${formatMs(st.elapsedMs)}${st.moves ? ` · ${st.moves}mv` : ''}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {multiplayer.roomStatus === 'finished' &&
+                  (multiplayer.isHost ? (
+                    <button
+                      type="button"
+                      onClick={() => multiplayer.onRematchRequest?.()}
+                      className="nb-btn bg-[#171717] text-[#FFE14D] px-6 py-2.5 text-sm font-bold flex items-center gap-2"
+                    >
+                      <RotateCcw className="w-4 h-4" /> New Race (Same Room)
+                    </button>
+                  ) : (
+                    <div className="font-mono text-xs font-bold text-[#171717]">
+                      Waiting for Host to start another race...
+                    </div>
+                  ))}
+              </>
+            ) : (
+              <>
+                <Trophy className="w-12 h-12 text-[#171717] mb-2" />
+                <h3 className="font-display text-3xl sm:text-4xl text-[#171717]">PUZZLE SOLVED</h3>
+                <p className="font-mono text-xs sm:text-sm font-bold text-[#171717] mt-2 mb-5">
+                  {moves} moves · {formatDuration(elapsedSec)} · Score {lastScore}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => startNewGame(size)}
+                  className="nb-btn bg-[#171717] text-[#FFE14D] px-6 py-2.5 text-sm font-bold flex items-center gap-2"
+                >
+                  <RotateCcw className="w-4 h-4" /> Play Again
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
