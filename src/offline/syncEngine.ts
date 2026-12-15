@@ -36,7 +36,12 @@ export async function verifyApiConnectivity(): Promise<boolean> {
     const timer = setTimeout(() => controller.abort(), 3500);
     const res = await fetch('/api/health', { cache: 'no-store', signal: controller.signal });
     clearTimeout(timer);
-    return res.ok;
+    const ct = res.headers.get('content-type') ?? '';
+    if (!res.ok || !ct.includes('application/json')) {
+      return false;
+    }
+    const data = (await res.json()) as { ok?: boolean };
+    return Boolean(data?.ok);
   } catch {
     return false;
   }

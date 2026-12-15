@@ -72,21 +72,26 @@ export const useArcadeStore = create<ArcadeStoreState>((set, get) => ({
     if (get().initialized) return;
     set({ initialized: true });
 
-    const guest = await ensureGuestProfile();
-    const prefs = await ensureUserPreferences(guest.guestId);
-    soundFx.setEnabled(prefs.soundEnabled);
+    try {
+      const guest = await ensureGuestProfile();
+      const prefs = await ensureUserPreferences(guest.guestId);
+      soundFx.setEnabled(prefs.soundEnabled);
 
-    set({
-      guestProfile: guest,
-      username: guest.displayName,
-      avatarColor: guest.avatarColor,
-      xp: guest.xp,
-      level: guest.level,
-      soundEnabled: prefs.soundEnabled,
-      favorites: prefs.favorites,
-    });
+      set({
+        guestProfile: guest,
+        username: guest.displayName,
+        avatarColor: guest.avatarColor,
+        xp: guest.xp,
+        level: guest.level,
+        soundEnabled: prefs.soundEnabled,
+        favorites: prefs.favorites,
+      });
 
-    await get().refreshLocalState();
+      await get().refreshLocalState();
+    } catch {
+      // Fallback safely if IndexedDB is blocked or unavailable
+    }
+
     await get().refreshConnectivity();
     testFirestoreConnection();
 

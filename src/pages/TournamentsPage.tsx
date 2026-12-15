@@ -18,7 +18,11 @@ export const TournamentsPage: React.FC = () => {
 
   useEffect(() => {
     fetch('/api/tournaments')
-      .then((r) => r.json())
+      .then((r) => {
+        const ct = r.headers.get('content-type') ?? '';
+        if (!r.ok || !ct.includes('application/json')) return { tournaments: [] };
+        return r.json();
+      })
       .then((d) => setTournaments(d.tournaments ?? []))
       .catch(() => setTournaments([]))
       .finally(() => setLoading(false));

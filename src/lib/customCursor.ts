@@ -91,8 +91,12 @@ function makeCrosshairSvg(fill: string): string {
 
 export function getSavedCursorTheme(): CursorThemeId {
   if (typeof window === 'undefined') return 'gold';
-  const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored === 'gold' || stored === 'electric' || stored === 'system') return stored;
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (stored === 'gold' || stored === 'electric' || stored === 'system') return stored;
+  } catch {
+    // ignore storage access errors
+  }
   return 'gold';
 }
 
@@ -111,7 +115,11 @@ export function getCursorPreviewSvgs(theme: Exclude<CursorThemeId, 'system'>) {
 
 export function applyCursorTheme(theme: CursorThemeId): void {
   if (typeof document === 'undefined') return;
-  window.localStorage.setItem(STORAGE_KEY, theme);
+  try {
+    window.localStorage.setItem(STORAGE_KEY, theme);
+  } catch {
+    // ignore storage access errors
+  }
   document.documentElement.dataset.cursor = theme;
 
   const styleId = 'arcadehub-custom-cursor-style';

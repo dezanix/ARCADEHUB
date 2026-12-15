@@ -24,9 +24,12 @@ export const MultiplayerPage: React.FC = () => {
     setLoading(true);
     try {
       const res = await fetch('/api/rooms');
-      if (res.ok) {
+      const ct = res.headers.get('content-type') ?? '';
+      if (res.ok && ct.includes('application/json')) {
         const data = await res.json();
         setRooms(data.rooms ?? []);
+      } else {
+        setRooms([]);
       }
     } catch {
       setRooms([]);

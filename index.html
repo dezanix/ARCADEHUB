@@ -22,6 +22,53 @@
       href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Caveat:wght@700&family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        function recoverStaleShell() {
+          try {
+            if (sessionStorage.getItem('arcadehub_sw_recover') === '1') return;
+            sessionStorage.setItem('arcadehub_sw_recover', '1');
+          } catch (e) {}
+          var tasks = [];
+          if ('serviceWorker' in navigator) {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.unregister(); }));
+              }).catch(function () {})
+            );
+          }
+          if ('caches' in window) {
+            tasks.push(
+              caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+              }).catch(function () {})
+            );
+          }
+          Promise.all(tasks).finally(function () {
+            window.location.reload();
+          });
+        }
+
+        window.addEventListener('vite:preloadError', function (event) {
+          event.preventDefault();
+          recoverStaleShell();
+        });
+
+        window.addEventListener(
+          'error',
+          function (event) {
+            var target = event && event.target;
+            if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+              var src = target.src || target.href || '';
+              if (src.indexOf('/assets/') !== -1 || src.indexOf('/src/') !== -1) {
+                recoverStaleShell();
+              }
+            }
+          },
+          true
+        );
+      })();
+    </script>
   </head>
   <body class="bg-[#FFFDF5] text-[#171717] antialiased selection:bg-[#FFE14D] selection:text-[#171717]">
     <div id="root"></div>
