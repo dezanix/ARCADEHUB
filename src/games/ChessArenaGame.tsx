@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from 'chess.js';
 import { ArrowUpDown, Cpu, Flag, Pause, Play, RotateCcw, Save, Shuffle, Undo2 } from 'lucide-react';
+import { getApiUrl } from '../lib/backendUrl';
 import { useGameSdkBridge, type GameComponentProps, type GameLifecycleStatus } from '../sdk/ArcadeGameSDK';
 import { soundFx } from '../sdk/soundFx';
 import { ChessPieceSvg } from './ChessPieceSvg';
@@ -403,13 +404,14 @@ export const ChessArenaGame: React.FC<GameComponentProps> = ({
 
       if (typeof navigator === 'undefined' || navigator.onLine) {
         try {
-          const resp = await fetch('/api/chess/engine', {
+          const resp = await fetch(getApiUrl('/api/chess/engine'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fen, engineId }),
             signal: controller.signal,
           });
-          if (resp.ok) {
+          const ct = resp.headers.get('content-type') ?? '';
+          if (resp.ok && ct.includes('application/json')) {
             const data = (await resp.json()) as {
               from?: Square;
               to?: Square;

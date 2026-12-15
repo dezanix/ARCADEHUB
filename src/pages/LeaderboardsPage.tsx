@@ -23,7 +23,7 @@ export const LeaderboardsPage: React.FC = () => {
   const [globalScores, setGlobalScores] = useState<GlobalScoreRow[]>([]);
   const [loadingGlobal, setLoadingGlobal] = useState(false);
 
-  const isApiReachable = useArcadeStore((s) => s.isApiReachable);
+  const isBrowserOnline = useArcadeStore((s) => s.isBrowserOnline);
 
   useEffect(() => {
     offlineDB.local_scores
@@ -36,7 +36,7 @@ export const LeaderboardsPage: React.FC = () => {
   }, [selectedGame]);
 
   useEffect(() => {
-    if (tab !== 'global' || !isApiReachable) return;
+    if (tab !== 'global' || !isBrowserOnline) return;
     let active = true;
     setLoadingGlobal(true);
     const q = query(
@@ -69,7 +69,7 @@ export const LeaderboardsPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [tab, selectedGame, isApiReachable]);
+  }, [tab, selectedGame, isBrowserOnline]);
 
   return (
     <div className="space-y-6">
@@ -90,13 +90,13 @@ export const LeaderboardsPage: React.FC = () => {
           </button>
           <button
             onClick={() => setTab('global')}
-            disabled={!isApiReachable}
+            disabled={!isBrowserOnline}
             className={`nb-btn px-4 py-2 text-sm font-bold flex items-center gap-1.5 ${
               tab === 'global' ? 'bg-[#6685FF] text-white' : 'bg-white'
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
-            {isApiReachable ? 'Global Verified' : 'Global (Offline)'}
+            {isBrowserOnline ? 'Global Verified' : 'Global (Offline)'}
           </button>
         </div>
 

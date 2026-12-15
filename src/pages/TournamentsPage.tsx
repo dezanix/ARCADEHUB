@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Trophy } from 'lucide-react';
 import { OfflineGate } from '../components/OfflineGate';
+import { getApiUrl } from '../lib/backendUrl';
 
 interface TournamentItem {
   id: string;
@@ -17,7 +18,7 @@ export const TournamentsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/tournaments')
+    fetch(getApiUrl('/api/tournaments'))
       .then((r) => {
         const ct = r.headers.get('content-type') ?? '';
         if (!r.ok || !ct.includes('application/json')) return { tournaments: [] };
@@ -29,7 +30,7 @@ export const TournamentsPage: React.FC = () => {
   }, []);
 
   return (
-    <OfflineGate featureName="Online Tournaments">
+    <OfflineGate featureName="Online Tournaments" mode="realtime">
       <div className="space-y-6">
         <div>
           <h1 className="font-display text-3xl sm:text-4xl">Online Tournaments</h1>

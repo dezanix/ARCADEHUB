@@ -17,7 +17,7 @@ import {
 import { useArcadeStore } from '../store/useArcadeStore';
 
 export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const isApiReachable = useArcadeStore((s) => s.isApiReachable);
+  const isBrowserOnline = useArcadeStore((s) => s.isBrowserOnline);
   const pendingSyncCount = useArcadeStore((s) => s.pendingSyncCount);
   const isSyncing = useArcadeStore((s) => s.isSyncing);
   const syncNow = useArcadeStore((s) => s.syncNow);
@@ -247,18 +247,18 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
       )}
 
       {/* Real-time Offline / Sync Notice Bar (shown only when offline or pending cloud sync exists) */}
-      {(!isApiReachable || pendingSyncCount > 0) && (
-        <div className={`border-b-[3px] border-[#171717] px-4 py-2 text-xs sm:text-sm font-mono ${isApiReachable ? 'bg-[#B7F7A8]' : 'bg-[#FF70A6]'}`}>
+      {(!isBrowserOnline || pendingSyncCount > 0) && (
+        <div className={`border-b-[3px] border-[#171717] px-4 py-2 text-xs sm:text-sm font-mono ${isBrowserOnline ? 'bg-[#B7F7A8]' : 'bg-[#FF70A6]'}`}>
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-bold">
-              {isApiReachable ? <Wifi className="w-4 h-4" /> : <WifiOff className="w-4 h-4" />}
+              {isBrowserOnline ? <Wifi className="w-4 h-4" /> : <WifiOff className="w-4 h-4" />}
               <span>
-                {isApiReachable
+                {isBrowserOnline
                   ? `${pendingSyncCount} local update${pendingSyncCount === 1 ? '' : 's'} queued for cloud sync`
-                  : 'Offline Mode — Single-player games & local saves active. Online multiplayer disabled.'}
+                  : 'Offline Mode — Single-player games & local saves active. Online features disabled.'}
               </span>
             </div>
-            {isApiReachable && user && (
+            {isBrowserOnline && user && (
               <button
                 onClick={() => syncNow()}
                 disabled={isSyncing}

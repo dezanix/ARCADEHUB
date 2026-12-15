@@ -54,7 +54,7 @@ export const ArcadeScreenShell: React.FC<ArcadeScreenShellProps> = ({
   const toggleFavorite = useArcadeStore((s) => s.toggleFavorite);
   const username = useArcadeStore((s) => s.username);
   const level = useArcadeStore((s) => s.level);
-  const isApiReachable = useArcadeStore((s) => s.isApiReachable);
+  const isBrowserOnline = useArcadeStore((s) => s.isBrowserOnline);
 
   const isFavorite = favorites.includes(game.id);
   const currentIdx = GAME_CATALOG.findIndex((g) => g.id === game.id);
@@ -112,7 +112,7 @@ export const ArcadeScreenShell: React.FC<ArcadeScreenShellProps> = ({
             <p className="font-mono text-xs text-[#171717]/80 mt-1 truncate">
               {multiplayerMeta
                 ? `Room ${multiplayerMeta.roomCode} · vs ${multiplayerMeta.opponentName} · ${multiplayerMeta.opponentConnected ? 'Connected' : 'Reconnecting'}`
-                : `${game.genre} · v${game.version} · ${isApiReachable ? 'Online Ready' : 'Offline Mode'}`}
+                : `${game.genre} · v${game.version} · ${isBrowserOnline ? 'Online Ready' : 'Offline Mode'}`}
             </p>
           </div>
         </div>

@@ -13,6 +13,7 @@ export const GameDetailsPage: React.FC = () => {
   const game = getGameBySlug(slug);
   const ownerId = useArcadeStore((s) => s.getOwnerId());
   const downloadedGames = useArcadeStore((s) => s.downloadedGames);
+  const isBrowserOnline = useArcadeStore((s) => s.isBrowserOnline);
   const isApiReachable = useArcadeStore((s) => s.isApiReachable);
   const refreshLocalState = useArcadeStore((s) => s.refreshLocalState);
 
@@ -141,7 +142,7 @@ export const GameDetailsPage: React.FC = () => {
             </Link>
 
             {game.multiplayerSupported && (
-              isApiReachable ? (
+              isBrowserOnline && isApiReachable ? (
                 game.maxPlayers > 2 ? (
                   <Link
                     to={`/room?game=${game.slug}`}
@@ -160,10 +161,15 @@ export const GameDetailsPage: React.FC = () => {
               ) : (
                 <button
                   disabled
-                  title="Internet connection required for online multiplayer"
+                  title={
+                    isBrowserOnline
+                      ? 'Live multiplayer requires the Node/WebSocket game server'
+                      : 'Internet connection required for online multiplayer'
+                  }
                   className="nb-btn bg-neutral-200 px-5 py-3 text-sm font-bold flex items-center gap-2"
                 >
-                  <Swords className="w-4 h-4" /> Online Multiplayer (Offline)
+                  <Swords className="w-4 h-4" />
+                  {isBrowserOnline ? 'Online Multiplayer (Server Offline)' : 'Online Multiplayer (Offline)'}
                 </button>
               )
             )}

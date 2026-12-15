@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { getApiUrl } from '../lib/backendUrl';
 import { db as firestore, handleFirestoreError, OperationType } from '../lib/firebase';
 import { offlineDB } from './db';
 
@@ -34,7 +35,7 @@ export async function verifyApiConnectivity(): Promise<boolean> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch('/api/health', { cache: 'no-store', signal: controller.signal });
+    const res = await fetch(getApiUrl('/api/health'), { cache: 'no-store', signal: controller.signal });
     clearTimeout(timer);
     const ct = res.headers.get('content-type') ?? '';
     if (!res.ok || !ct.includes('application/json')) {
@@ -58,7 +59,7 @@ export async function runCloudSync(uid: string | null): Promise<SyncRunResult> {
     return { synced: 0, failed: 0, skippedOffline: false };
   }
 
-  const online = await verifyApiConnectivity();
+  const online = typeof navigator === 'undefined' ? true : navigator.onLine;
   if (!online) {
     return { synced: 0, failed: 0, skippedOffline: true };
   }

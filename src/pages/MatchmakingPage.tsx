@@ -44,7 +44,7 @@ export const MatchmakingPage: React.FC = () => {
   const opponent = room?.players.find((p) => p.playerId !== ownerId);
 
   return (
-    <OfflineGate featureName="Matchmaking">
+    <OfflineGate featureName="Matchmaking" mode="realtime">
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>

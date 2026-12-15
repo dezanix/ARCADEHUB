@@ -7,7 +7,7 @@ export const AuthPage: React.FC = () => {
   const user = useArcadeStore((s) => s.user);
   const username = useArcadeStore((s) => s.username);
   const guestProfile = useArcadeStore((s) => s.guestProfile);
-  const isApiReachable = useArcadeStore((s) => s.isApiReachable);
+  const isBrowserOnline = useArcadeStore((s) => s.isBrowserOnline);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -17,7 +17,12 @@ export const AuthPage: React.FC = () => {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in could not be completed.');
+      const msg = err instanceof Error ? err.message : 'Sign-in could not be completed.';
+      if (msg.includes('auth/unauthorized-domain')) {
+        setError(`Domain "${window.location.hostname}" is not authorized in Firebase Authentication yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.`);
+      } else {
+        setError(msg);
+      }
     } finally {
       setBusy(false);
     }
@@ -60,11 +65,11 @@ export const AuthPage: React.FC = () => {
 
           <button
             onClick={handleGoogleSignIn}
-            disabled={busy || !isApiReachable}
+            disabled={busy || !isBrowserOnline}
             className="nb-btn bg-[#FFE14D] w-full py-3 text-sm font-bold flex items-center justify-center gap-2"
           >
             <LogIn className="w-4 h-4" />
-            {!isApiReachable ? 'Internet Required to Sign In' : busy ? 'Connecting...' : 'Sign In with Google'}
+            {!isBrowserOnline ? 'Internet Required to Sign In' : busy ? 'Connecting...' : 'Sign In with Google'}
           </button>
         </div>
       )}

@@ -4,6 +4,7 @@ import { KeyRound, RefreshCw, Swords, Trophy, Users } from 'lucide-react';
 import { OfflineGate } from '../components/OfflineGate';
 import { GAME_CATALOG } from '../games/catalog';
 import { GameArtwork } from '../components/GameArtwork';
+import { getApiUrl } from '../lib/backendUrl';
 import { isRaceGame, type MultiplayerGameId } from '../multiplayer/roomEngine';
 
 interface PublicRoomSummary {
@@ -23,7 +24,7 @@ export const MultiplayerPage: React.FC = () => {
   const loadRooms = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/rooms');
+      const res = await fetch(getApiUrl('/api/rooms'));
       const ct = res.headers.get('content-type') ?? '';
       if (res.ok && ct.includes('application/json')) {
         const data = await res.json();
@@ -43,7 +44,7 @@ export const MultiplayerPage: React.FC = () => {
   }, []);
 
   return (
-    <OfflineGate featureName="Online Multiplayer">
+    <OfflineGate featureName="Online Multiplayer" mode="realtime">
       <div className="space-y-8">
         <div className="nb-card bg-[#6685FF] text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>

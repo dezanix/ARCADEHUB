@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getWsUrl } from '../lib/backendUrl';
 import type { GameRoom, MultiplayerGameId, RoomOptions } from './roomEngine';
 
 export interface UseMultiplayerRoomReturn {
@@ -56,8 +57,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
     }) => {
       disconnect();
       setError(null);
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+      const ws = new WebSocket(getWsUrl('/ws'));
       wsRef.current = ws;
 
       ws.onopen = () => {
