@@ -22,8 +22,21 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
       <header className="sticky top-0 z-40 bg-[#FFE14D] border-b-[3px] border-[#171717]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Single text element wordmark */}
-          <Link to="/" className="font-display text-xl sm:text-2xl tracking-tight text-[#171717] whitespace-nowrap shrink-0">
-            ARCADEHUB
+          <Link
+            to="/"
+            aria-label="ARCADEHUB"
+            className="font-display text-xl sm:text-2xl tracking-wide text-[#171717] whitespace-nowrap shrink-0 inline-flex items-center"
+          >
+            {'ARCADEHUB'.split('').map((char, idx) => (
+              <span
+                key={idx}
+                aria-hidden="true"
+                className="nb-logo-letter"
+                style={{ animationDelay: `${-(idx * 0.35)}s` }}
+              >
+                {char}
+              </span>
+            ))}
           </Link>
 
           {/* Zone 2: 5 concise single-line nav links */}

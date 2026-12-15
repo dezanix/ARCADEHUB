@@ -86,11 +86,50 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  .nb-logo-letter {
+    display: inline-block;
+    -webkit-text-stroke: 1.25px #171717;
+    paint-order: stroke fill;
+    text-shadow: 2px 2px 0px #171717;
+    animation: arcadeLetterBlink 2.5s steps(1, end) infinite;
+    will-change: color, transform;
+  }
+}
+
+@keyframes arcadeLetterBlink {
+  0%, 100% {
+    color: #FF70A6;
+    transform: translateY(0px);
+  }
+  20% {
+    color: #6685FF;
+    transform: translateY(-1px);
+  }
+  40% {
+    color: #B7F7A8;
+    transform: translateY(0px);
+  }
+  60% {
+    color: #FFFFFF;
+    transform: translateY(-1px);
+  }
+  80% {
+    color: #171717;
+    transform: translateY(0px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .nb-card,
   .nb-btn {
     transition: none;
+  }
+
+  .nb-logo-letter {
+    animation: none;
+    color: #171717;
+    text-shadow: none;
+    -webkit-text-stroke: 0px;
   }
 }
