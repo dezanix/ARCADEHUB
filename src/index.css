@@ -134,9 +134,12 @@
   }
 
   .preloader-anim,
-  .preloader-exit-curtain {
+  .preloader-exit-curtain,
+  .mobile-menu-panel,
+  .mobile-menu-backdrop,
+  .mobile-menu-item {
     animation: none !important;
-    transition: opacity 250ms ease !important;
+    transition: opacity 150ms ease !important;
   }
 }
 
@@ -401,4 +404,92 @@
 .preloader-shutter-orange {
   animation: preloaderShutterSlice2 0.62s cubic-bezier(0.76, 0, 0.24, 1) forwards;
   will-change: transform;
+}
+
+/* === Mobile Menu Open & Close Animations (GPU transform & opacity only) === */
+@keyframes mobileMenuBackdropIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes mobileMenuBackdropOut {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes mobileMenuPanelIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.98);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(3px) scale(1.005);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mobileMenuPanelOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.98);
+  }
+}
+
+@keyframes mobileMenuItemPop {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.92);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mobile-menu-backdrop-in {
+  animation: mobileMenuBackdropIn 220ms ease-out forwards;
+  will-change: opacity;
+}
+
+.mobile-menu-backdrop-out {
+  animation: mobileMenuBackdropOut 180ms ease-in forwards;
+  will-change: opacity;
+}
+
+.mobile-menu-panel-in {
+  transform-origin: top center;
+  animation: mobileMenuPanelIn 320ms cubic-bezier(0.34, 1.4, 0.64, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.mobile-menu-panel-out {
+  transform-origin: top center;
+  animation: mobileMenuPanelOut 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.mobile-menu-item {
+  opacity: 0;
+  animation: mobileMenuItemPop 300ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  will-change: transform, opacity;
 }
