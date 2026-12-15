@@ -4,15 +4,8 @@ import { KeyRound, RefreshCw, Swords, Trophy, Users } from 'lucide-react';
 import { OfflineGate } from '../components/OfflineGate';
 import { GAME_CATALOG } from '../games/catalog';
 import { GameArtwork } from '../components/GameArtwork';
-import { getApiUrl } from '../lib/backendUrl';
 import { isRaceGame, type MultiplayerGameId } from '../multiplayer/roomEngine';
-
-interface PublicRoomSummary {
-  code: string;
-  gameId: string;
-  hostName: string;
-  createdAt: number;
-}
+import { subscribeOpenLobbiesRtdb, type PublicRoomSummary } from '../multiplayer/rtdbService';
 
 export const MultiplayerPage: React.FC = () => {
   const mpGames = GAME_CATALOG.filter((g) => g.multiplayerSupported);
@@ -20,28 +13,25 @@ export const MultiplayerPage: React.FC = () => {
   const raceGames = mpGames.filter((g) => isRaceGame(g.slug as MultiplayerGameId));
   const [rooms, setRooms] = useState<PublicRoomSummary[]>([]);
   const [loading, setLoading] = useState(true);
-
-  const loadRooms = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(getApiUrl('/api/rooms'));
-      const ct = res.headers.get('content-type') ?? '';
-      if (res.ok && ct.includes('application/json')) {
-        const data = await res.json();
-        setRooms(data.rooms ?? []);
-      } else {
-        setRooms([]);
-      }
-    } catch {
-      setRooms([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [lobbyError, setLobbyError] = useState<string | null>(null);
+  const [subKey, setSubKey] = useState(0);
 
   useEffect(() => {
-    loadRooms();
-  }, []);
+    setLoading(true);
+    setLobbyError(null);
+    const unsubscribe = subscribeOpenLobbiesRtdb(
+      (list) => {
+        setRooms(list);
+        setLoading(false);
+      },
+      (errMsg) => {
+        setLobbyError(errMsg);
+        setRooms([]);
+        setLoading(false);
+      },
+    );
+    return () => unsubscribe();
+  }, [subKey]);
 
   return (
     <OfflineGate featureName="Online Multiplayer" mode="realtime">
@@ -50,7 +40,7 @@ export const MultiplayerPage: React.FC = () => {
           <div>
             <h1 className="font-display text-3xl sm:text-4xl">Multiplayer Arena</h1>
             <p className="mt-2 text-sm text-white/90 max-w-2xl">
-              Real-time server-authoritative WebSocket matches for 1v1 duels and private up-to-14 player speed races.
+              Live Firebase Realtime Database rooms for 1v1 duels and private up-to-14 player speed races.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -74,7 +64,7 @@ export const MultiplayerPage: React.FC = () => {
                 <div className="p-4 flex-1 flex flex-col justify-between gap-4">
                   <div>
                     <h3 className="font-display text-xl">{game.title}</h3>
-                    <p className="text-xs font-mono text-neutral-600 mt-1">{game.genre} · Server-Authoritative 1v1</p>
+                    <p className="text-xs font-mono text-neutral-600 mt-1">{game.genre} · Real-Time 1v1</p>
                   </div>
                   <div className="flex gap-2">
                     <Link
@@ -146,12 +136,15 @@ export const MultiplayerPage: React.FC = () => {
             <h2 className="font-display text-xl flex items-center gap-2">
               <Users className="w-5 h-5" /> Open Lobbies
             </h2>
-            <button onClick={loadRooms} className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5">
+            <button onClick={() => setSubKey((k) => k + 1)} className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5">
               <RefreshCw className="w-3.5 h-3.5" /> Refresh
             </button>
           </div>
+          {lobbyError && (
+            <div className="nb-border-2 bg-[#FF70A6] p-3 text-xs font-bold">{lobbyError}</div>
+          )}
           {loading ? (
-            <p className="font-mono text-sm text-neutral-600">Checking active lobbies...</p>
+            <p className="font-mono text-sm text-neutral-600">Checking live lobbies...</p>
           ) : rooms.length === 0 ? (
             <p className="text-sm text-neutral-600">
               No public lobbies waiting right now. Start a Quick Match or create a Private Room to invite friends.
@@ -166,7 +159,9 @@ export const MultiplayerPage: React.FC = () => {
                 >
                   <div>
                     <div className="font-bold text-sm">{r.gameId}</div>
-                    <div className="font-mono text-xs text-neutral-600">Host: {r.hostName}</div>
+                    <div className="font-mono text-xs text-neutral-600">
+                      Host: {r.hostName} · {r.playersCount}/{r.maxPlayers}
+                    </div>
                   </div>
                   <span className="font-mono text-xs font-bold">{r.code}</span>
                 </Link>

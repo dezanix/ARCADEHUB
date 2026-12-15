@@ -1,6 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getWsUrl } from '../lib/backendUrl';
-import type { GameRoom, MultiplayerGameId, RoomOptions } from './roomEngine';
+import {
+  isRaceGame,
+  stepPongPhysics,
+  type GameRoom,
+  type MemoryMatchRoomState,
+  type MultiplayerGameId,
+  type PongRoomState,
+  type RoomOptions,
+} from './roomEngine';
+import {
+  advanceRtdbCountdown,
+  bindRtdbPlayerPresence,
+  createRtdbRoom,
+  forfeitDisconnectedRacePlayersRtdb,
+  formatRtdbError,
+  joinRtdbRoom,
+  leaveRtdbRoom,
+  matchmakeRtdb,
+  requestRtdbRematch,
+  resolveRtdbMemoryMismatch,
+  startRtdbMatch,
+  submitRtdbAction,
+  subscribeRtdbConnection,
+  subscribeRtdbRoom,
+  syncRtdbPongState,
+  toggleRtdbReady,
+  updateRtdbRoomOptions,
+  writeRtdbPongPaddle,
+} from './rtdbService';
 
 export interface UseMultiplayerRoomReturn {
   room: GameRoom | null;
@@ -23,27 +50,72 @@ export interface UseMultiplayerRoomReturn {
   disconnect: () => void;
 }
 
+const PONG_H = 380;
+const PADDLE_H = 74;
+const clampPaddleY = (y: number) => Math.max(0, Math.min(PONG_H - PADDLE_H, y));
+
 export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
-  const wsRef = useRef<WebSocket | null>(null);
   const [room, setRoom] = useState<GameRoom | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const disconnect = useCallback(() => {
-    if (wsRef.current) {
-      if (wsRef.current.readyState === WebSocket.OPEN) {
-        try {
-          wsRef.current.send(JSON.stringify({ type: 'leave_room' }));
-        } catch {
-          // ignore
-        }
-      }
-      wsRef.current.close();
-      wsRef.current = null;
+  const sessionTokenRef = useRef(0);
+  const activeCodeRef = useRef<string | null>(null);
+  const activePlayerIdRef = useRef<string | null>(null);
+  const queuePathRef = useRef<string | null>(null);
+
+  const unsubRoomRef = useRef<(() => void) | null>(null);
+  const unsubConnRef = useRef<(() => void) | null>(null);
+  const unbindPresenceRef = useRef<(() => Promise<void>) | null>(null);
+  const mismatchTimerRef = useRef<number | null>(null);
+
+  // Latest snapshot & local Pixel Pong paddle/physics coordination refs
+  const latestRoomRef = useRef<GameRoom | null>(null);
+  const localPaddleYRef = useRef<number | null>(null);
+  const remoteGuestPaddleRef = useRef<number>(153);
+  const hostPongStateRef = useRef<PongRoomState | null>(null);
+  const lastPaddleWriteAtRef = useRef(0);
+
+  const clearTimersAndListeners = useCallback(async () => {
+    if (mismatchTimerRef.current !== null) {
+      window.clearTimeout(mismatchTimerRef.current);
+      mismatchTimerRef.current = null;
     }
+    unsubRoomRef.current?.();
+    unsubRoomRef.current = null;
+    unsubConnRef.current?.();
+    unsubConnRef.current = null;
+
+    const unbind = unbindPresenceRef.current;
+    unbindPresenceRef.current = null;
+    if (unbind) {
+      await unbind();
+    }
+  }, []);
+
+  const disconnect = useCallback(() => {
+    sessionTokenRef.current += 1;
+    const prevCode = activeCodeRef.current;
+    const prevPlayerId = activePlayerIdRef.current;
+    const prevQueuePath = queuePathRef.current;
+
+    activeCodeRef.current = null;
+    activePlayerIdRef.current = null;
+    queuePathRef.current = null;
+    latestRoomRef.current = null;
+    localPaddleYRef.current = null;
+    hostPongStateRef.current = null;
+
     setConnected(false);
     setRoom(null);
-  }, []);
+
+    void clearTimersAndListeners().then(() => {
+      if (prevCode && prevPlayerId) {
+        return leaveRtdbRoom(prevCode, prevPlayerId, prevQueuePath);
+      }
+      return undefined;
+    });
+  }, [clearTimersAndListeners]);
 
   const connectToRoom = useCallback(
     (params: {
@@ -55,81 +127,346 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
       playerId: string;
       playerName: string;
     }) => {
-      disconnect();
+      const token = sessionTokenRef.current + 1;
+      sessionTokenRef.current = token;
+
+      const prevCode = activeCodeRef.current;
+      const prevPlayerId = activePlayerIdRef.current;
+      const prevQueuePath = queuePathRef.current;
+
+      activeCodeRef.current = null;
+      activePlayerIdRef.current = null;
+      queuePathRef.current = null;
+      latestRoomRef.current = null;
+      localPaddleYRef.current = null;
+      hostPongStateRef.current = null;
+      setRoom(null);
       setError(null);
-      const ws = new WebSocket(getWsUrl('/ws'));
-      wsRef.current = ws;
 
-      ws.onopen = () => {
-        setConnected(true);
-        ws.send(
-          JSON.stringify({
-            type: params.action,
-            gameId: params.gameId,
-            code: params.code,
-            isPrivate: params.isPrivate,
-            options: params.options,
-            playerId: params.playerId,
-            playerName: params.playerName,
-          }),
-        );
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'room_state' && data.room) {
-            setRoom(data.room as GameRoom);
-          } else if (data.type === 'error') {
-            setError(data.message ?? 'Multiplayer error');
-          }
-        } catch {
-          // ignore malformed messages
+      void (async () => {
+        await clearTimersAndListeners();
+        if (prevCode && prevPlayerId) {
+          await leaveRtdbRoom(prevCode, prevPlayerId, prevQueuePath);
         }
-      };
+        if (sessionTokenRef.current !== token) return;
 
-      ws.onerror = () => {
-        setError('Unable to reach multiplayer server.');
-        setConnected(false);
-      };
+        try {
+          let joinedRoom: GameRoom;
+          let queuePath: string | null = null;
 
-      ws.onclose = () => {
-        setConnected(false);
-      };
+          if (params.action === 'create_room') {
+            joinedRoom = await createRtdbRoom({
+              gameId: params.gameId ?? 'tic-tac-toe',
+              isPrivate: Boolean(params.isPrivate),
+              options: params.options,
+              playerId: params.playerId,
+              playerName: params.playerName,
+            });
+          } else if (params.action === 'matchmake') {
+            const res = await matchmakeRtdb({
+              gameId: params.gameId ?? 'tic-tac-toe',
+              options: params.options,
+              playerId: params.playerId,
+              playerName: params.playerName,
+            });
+            joinedRoom = res.room;
+            queuePath = res.queuePath;
+          } else {
+            joinedRoom = await joinRtdbRoom({
+              code: params.code ?? '',
+              playerId: params.playerId,
+              playerName: params.playerName,
+            });
+          }
+
+          if (sessionTokenRef.current !== token) {
+            await leaveRtdbRoom(joinedRoom.code, params.playerId, queuePath);
+            return;
+          }
+
+          activeCodeRef.current = joinedRoom.code;
+          activePlayerIdRef.current = params.playerId;
+          queuePathRef.current = queuePath;
+          latestRoomRef.current = joinedRoom;
+          setConnected(true);
+          setRoom(joinedRoom);
+
+          unsubConnRef.current = subscribeRtdbConnection((isConn) => {
+            if (sessionTokenRef.current === token) {
+              setConnected(isConn);
+            }
+          });
+
+          unbindPresenceRef.current = bindRtdbPlayerPresence(
+            joinedRoom.code,
+            params.playerId,
+            queuePath,
+          );
+
+          unsubRoomRef.current = subscribeRtdbRoom(
+            joinedRoom.code,
+            (nextRoom) => {
+              if (sessionTokenRef.current !== token) return;
+              if (!nextRoom) {
+                setRoom(null);
+                setError('Room was closed.');
+                return;
+              }
+
+              const me = nextRoom.players.find((p) => p.playerId === params.playerId);
+              if (nextRoom.gameId === 'pixel-pong') {
+                const incomingPong = nextRoom.state as PongRoomState;
+                if (typeof nextRoom.paddles?.guest === 'number') {
+                  remoteGuestPaddleRef.current = nextRoom.paddles.guest;
+                }
+                if (nextRoom.status !== 'active') {
+                  hostPongStateRef.current = null;
+                  localPaddleYRef.current = null;
+                } else if (me?.role === 'host' && hostPongStateRef.current) {
+                  // Host drives active ball physics locally; merge only player/meta updates
+                  const mergedState: PongRoomState = {
+                    ...hostPongStateRef.current,
+                    p1Y: localPaddleYRef.current ?? hostPongStateRef.current.p1Y,
+                    p2Y: remoteGuestPaddleRef.current,
+                  };
+                  const mergedRoom: GameRoom = { ...nextRoom, state: mergedState };
+                  latestRoomRef.current = mergedRoom;
+                  setRoom(mergedRoom);
+                  return;
+                } else if (me?.role === 'guest' && localPaddleYRef.current !== null) {
+                  incomingPong.p2Y = localPaddleYRef.current;
+                }
+              }
+
+              latestRoomRef.current = nextRoom;
+              setRoom(nextRoom);
+            },
+            (errMsg) => {
+              if (sessionTokenRef.current === token) {
+                setError(errMsg);
+              }
+            },
+          );
+        } catch (err) {
+          if (sessionTokenRef.current === token) {
+            setError(formatRtdbError(err));
+            setConnected(false);
+          }
+        }
+      })();
     },
-    [disconnect],
+    [clearTimersAndListeners],
   );
 
-  const sendAction = useCallback((payload: Record<string, unknown>) => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(payload));
+  // Host countdown coordinator (3 -> 2 -> 1 -> active)
+  const myRole = room?.players.find((p) => p.playerId === activePlayerIdRef.current)?.role;
+  const roomCode = room?.code;
+  const roomStatus = room?.status;
+  const roomGameId = room?.gameId;
+
+  useEffect(() => {
+    if (!roomCode || roomStatus !== 'countdown' || myRole !== 'host') return;
+    const timer = window.setInterval(() => {
+      void advanceRtdbCountdown(roomCode);
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [roomCode, roomStatus, myRole]);
+
+  // Host Pixel Pong physics loop + throttled RTDB sync
+  useEffect(() => {
+    if (!roomCode || roomGameId !== 'pixel-pong' || roomStatus !== 'active' || myRole !== 'host') {
+      return;
     }
+
+    const baseState = (latestRoomRef.current?.state as PongRoomState | undefined) ?? {
+      p1Y: 153,
+      p2Y: 153,
+      ballX: 300,
+      ballY: 190,
+      vx: 4.8,
+      vy: 2.3,
+      p1Score: 0,
+      p2Score: 0,
+      status: 'active',
+      winnerName: null,
+    };
+    hostPongStateRef.current = { ...baseState, status: 'active' };
+    if (localPaddleYRef.current === null) {
+      localPaddleYRef.current = hostPongStateRef.current.p1Y;
+    }
+    remoteGuestPaddleRef.current = hostPongStateRef.current.p2Y;
+
+    let lastSyncAt = 0;
+    let lastP1Score = hostPongStateRef.current.p1Score;
+    let lastP2Score = hostPongStateRef.current.p2Score;
+
+    const tick = window.setInterval(() => {
+      const currentRoom = latestRoomRef.current;
+      const simState = hostPongStateRef.current;
+      if (!currentRoom || !simState || currentRoom.status !== 'active') return;
+
+      simState.p1Y = localPaddleYRef.current ?? simState.p1Y;
+      simState.p2Y = remoteGuestPaddleRef.current;
+
+      const simRoom: GameRoom = {
+        ...currentRoom,
+        state: simState,
+      };
+      stepPongPhysics(simRoom);
+
+      const snapshotState = { ...simState };
+      const updatedRoom: GameRoom = {
+        ...currentRoom,
+        status: simRoom.status,
+        winnerRole: simRoom.winnerRole,
+        state: snapshotState,
+      };
+      latestRoomRef.current = updatedRoom;
+      setRoom(updatedRoom);
+
+      const now = Date.now();
+      const scoreChanged =
+        snapshotState.p1Score !== lastP1Score || snapshotState.p2Score !== lastP2Score;
+      const matchFinished = simRoom.status === 'finished';
+
+      if (matchFinished || scoreChanged || now - lastSyncAt >= 55) {
+        lastSyncAt = now;
+        lastP1Score = snapshotState.p1Score;
+        lastP2Score = snapshotState.p2Score;
+        void syncRtdbPongState(
+          roomCode,
+          snapshotState,
+          matchFinished && (simRoom.winnerRole === 'host' || simRoom.winnerRole === 'guest')
+            ? simRoom.winnerRole
+            : null,
+        );
+      }
+    }, 33);
+
+    return () => window.clearInterval(tick);
+  }, [roomCode, roomGameId, roomStatus, myRole]);
+
+  // Host fallback mismatch cleanup for Memory Match in case flipping client disconnected mid-flip
+  const memoryLocked =
+    room?.gameId === 'memory-match' ? (room.state as MemoryMatchRoomState).locked : false;
+  useEffect(() => {
+    if (!roomCode || roomGameId !== 'memory-match' || !memoryLocked || myRole !== 'host') return;
+    const t = window.setTimeout(() => {
+      void resolveRtdbMemoryMismatch(roomCode);
+    }, 1350);
+    return () => window.clearTimeout(t);
+  }, [roomCode, roomGameId, memoryLocked, myRole]);
+
+  // Host race forfeit monitor (>25s offline during Cross Math / Sliding Puzzle race)
+  useEffect(() => {
+    if (!roomCode || !roomGameId || !isRaceGame(roomGameId) || roomStatus !== 'active' || myRole !== 'host') {
+      return;
+    }
+    const t = window.setInterval(() => {
+      void forfeitDisconnectedRacePlayersRtdb(roomCode);
+    }, 5000);
+    return () => window.clearInterval(t);
+  }, [roomCode, roomGameId, roomStatus, myRole]);
+
+  const sendAction = useCallback((payload: Record<string, unknown>) => {
+    const code = activeCodeRef.current;
+    const playerId = activePlayerIdRef.current;
+    const curRoom = latestRoomRef.current;
+    if (!code || !playerId || !curRoom) return;
+
+    if (payload.type === 'pong_move' || payload.type === 'pong_set_y') {
+      if (curRoom.gameId !== 'pixel-pong' || curRoom.status !== 'active') return;
+      const me = curRoom.players.find((p) => p.playerId === playerId);
+      if (!me) return;
+
+      const s = (hostPongStateRef.current ?? curRoom.state) as PongRoomState;
+      const currentY =
+        localPaddleYRef.current ?? (me.role === 'host' ? s.p1Y : s.p2Y);
+
+      const nextY =
+        payload.type === 'pong_move'
+          ? clampPaddleY(currentY + (Number(payload.dir) > 0 ? 1 : -1) * 9)
+          : Number.isFinite(Number(payload.y))
+            ? clampPaddleY(Number(payload.y))
+            : currentY;
+
+      localPaddleYRef.current = nextY;
+      if (me.role === 'host' && hostPongStateRef.current) {
+        hostPongStateRef.current.p1Y = nextY;
+      }
+
+      const now = Date.now();
+      if (now - lastPaddleWriteAtRef.current >= 36) {
+        lastPaddleWriteAtRef.current = now;
+        void writeRtdbPongPaddle(code, me.role, nextY);
+      }
+      return;
+    }
+
+    void submitRtdbAction(code, playerId, payload).then((res) => {
+      if (!res.ok && res.error) {
+        setError(res.error);
+        return;
+      }
+      setError(null);
+      if (res.needsMismatchReset) {
+        if (mismatchTimerRef.current !== null) {
+          window.clearTimeout(mismatchTimerRef.current);
+        }
+        mismatchTimerRef.current = window.setTimeout(() => {
+          mismatchTimerRef.current = null;
+          void resolveRtdbMemoryMismatch(code);
+        }, 850);
+      }
+    });
   }, []);
 
   const toggleReady = useCallback(() => {
-    sendAction({ type: 'toggle_ready' });
-  }, [sendAction]);
+    const code = activeCodeRef.current;
+    const playerId = activePlayerIdRef.current;
+    if (!code || !playerId) return;
+    void toggleRtdbReady(code, playerId);
+  }, []);
 
   const startMatch = useCallback(() => {
-    sendAction({ type: 'start_match' });
-  }, [sendAction]);
+    const code = activeCodeRef.current;
+    const playerId = activePlayerIdRef.current;
+    if (!code || !playerId) return;
+    void startRtdbMatch(code, playerId).then((res) => {
+      if (!res.ok && res.error) setError(res.error);
+    });
+  }, []);
 
-  const updateRoomOptions = useCallback(
-    (options: RoomOptions) => {
-      sendAction({ type: 'update_room_options', options });
-    },
-    [sendAction],
-  );
+  const updateRoomOptions = useCallback((options: RoomOptions) => {
+    const code = activeCodeRef.current;
+    const playerId = activePlayerIdRef.current;
+    if (!code || !playerId) return;
+    void updateRtdbRoomOptions(code, playerId, options);
+  }, []);
 
   const requestRematch = useCallback(() => {
-    sendAction({ type: 'rematch' });
-  }, [sendAction]);
+    const code = activeCodeRef.current;
+    const playerId = activePlayerIdRef.current;
+    if (!code || !playerId) return;
+    void requestRtdbRematch(code, playerId).then((res) => {
+      if (!res.ok && res.error) setError(res.error);
+    });
+  }, []);
 
   useEffect(() => {
     return () => {
-      if (wsRef.current) wsRef.current.close();
+      const code = activeCodeRef.current;
+      const playerId = activePlayerIdRef.current;
+      const queuePath = queuePathRef.current;
+      sessionTokenRef.current += 1;
+      void clearTimersAndListeners().then(() => {
+        if (code && playerId) {
+          return leaveRtdbRoom(code, playerId, queuePath);
+        }
+        return undefined;
+      });
     };
-  }, []);
+  }, [clearTimersAndListeners]);
 
   return {
     room,

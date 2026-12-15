@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { getApiUrl } from '../lib/backendUrl';
 import { db as firestore, handleFirestoreError, OperationType } from '../lib/firebase';
 import { offlineDB } from './db';
 
@@ -27,26 +26,6 @@ const SessionSyncSchema = z.object({
   won: z.boolean(),
   createdAt: z.number(),
 });
-
-export async function verifyApiConnectivity(): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return false;
-  }
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(getApiUrl('/api/health'), { cache: 'no-store', signal: controller.signal });
-    clearTimeout(timer);
-    const ct = res.headers.get('content-type') ?? '';
-    if (!res.ok || !ct.includes('application/json')) {
-      return false;
-    }
-    const data = (await res.json()) as { ok?: boolean };
-    return Boolean(data?.ok);
-  } catch {
-    return false;
-  }
-}
 
 export interface SyncRunResult {
   synced: number;

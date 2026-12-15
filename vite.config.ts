@@ -59,9 +59,7 @@ export default defineConfig(() => {
           runtimeCaching: [
             {
               urlPattern: ({ request, url }) =>
-                request.mode === 'navigate' &&
-                !url.pathname.startsWith('/api/') &&
-                !url.pathname.startsWith('/ws'),
+                request.mode === 'navigate' && !url.pathname.startsWith('/api/'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'arcadehub-pages-v2',

@@ -10,7 +10,7 @@ import {
   toggleFavoriteGame,
 } from '../offline/db';
 import { listDownloadedGames } from '../offline/downloadManager';
-import { migrateGuestDataToAccount, runCloudSync, verifyApiConnectivity } from '../offline/syncEngine';
+import { migrateGuestDataToAccount, runCloudSync } from '../offline/syncEngine';
 import { soundFx } from '../sdk/soundFx';
 import type { DownloadedGameRecord, LocalGuestProfile } from '../types/arcade';
 
@@ -24,7 +24,6 @@ interface ArcadeStoreState {
   xp: number;
   level: number;
   isBrowserOnline: boolean;
-  isApiReachable: boolean;
   soundEnabled: boolean;
   favorites: string[];
   downloadedGames: DownloadedGameRecord[];
@@ -53,7 +52,6 @@ export const useArcadeStore = create<ArcadeStoreState>((set, get) => ({
   xp: 0,
   level: 1,
   isBrowserOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
-  isApiReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
   soundEnabled: true,
   favorites: [],
   downloadedGames: [],
@@ -145,7 +143,7 @@ export const useArcadeStore = create<ArcadeStoreState>((set, get) => ({
         }
       };
       const handleOffline = () => {
-        set({ isBrowserOnline: false, isApiReachable: false });
+        set({ isBrowserOnline: false });
       };
       window.addEventListener('online', handleOnline);
       window.addEventListener('offline', handleOffline);
@@ -154,9 +152,8 @@ export const useArcadeStore = create<ArcadeStoreState>((set, get) => ({
 
   refreshConnectivity: async () => {
     const browserOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-    const reachable = await verifyApiConnectivity();
-    set({ isBrowserOnline: browserOnline, isApiReachable: reachable });
-    return reachable;
+    set({ isBrowserOnline: browserOnline });
+    return browserOnline;
   },
 
   refreshLocalState: async () => {

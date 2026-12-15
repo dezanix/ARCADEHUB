@@ -35,8 +35,10 @@ import {
   generateRoomCode,
   getMaxPlayersForGame,
   initializeRaceRun,
+  normalizeRoomFromRtdb,
   resolveMemoryMismatch,
   sanitizeRoomStateForClient,
+  serializeRoomForRtdb,
   stepPongPhysics,
   submitCrossMathSolve,
   submitSlidingSolve,
@@ -46,6 +48,7 @@ import {
   type MemoryMatchRoomState,
   type PongRoomState,
   type SlidingPuzzleRaceState,
+  type TicTacToeState,
 } from '../src/multiplayer/roomEngine';
 
 describe('ARCADEHUB Game Catalog & SDK Registry', () => {
@@ -437,6 +440,82 @@ describe('Server-Authoritative Multiplayer Engine', () => {
     expect(st.standings.find((s) => s.playerId === 'p2')?.rank).toBe(1);
     expect(st.standings.find((s) => s.playerId === 'p1')?.status).toBe('lost');
     expect(st.standings.find((s) => s.playerId === 'p1')?.rank).toBe(2);
+  });
+
+  it('normalizes Firebase RTDB sparse/null-stripped snapshots cleanly across games', () => {
+    // 1. Tic-Tac-Toe with RTDB sparse board object & omitted empty arrays
+    const tttSparse = {
+      code: 'rtdb01',
+      gameId: 'tic-tac-toe',
+      isPrivate: true,
+      maxPlayers: 2,
+      status: 'active',
+      countdown: 0,
+      players: {
+        p2: { playerId: 'p2', name: 'Guest', role: 'guest', ready: true, connected: true, joinedAt: 2 },
+        p1: { playerId: 'p1', name: 'Host', role: 'host', ready: true, connected: true, joinedAt: 1 },
+      },
+      state: {
+        board: { '4': 'X' },
+        turn: 'O',
+      },
+      createdAt: 1000,
+    };
+    const tttRoom = normalizeRoomFromRtdb(tttSparse)!;
+    expect(tttRoom).not.toBeNull();
+    expect(tttRoom.code).toBe('RTDB01');
+    expect(tttRoom.players.map((p) => p.playerId)).toEqual(['p1', 'p2']);
+    expect(tttRoom.rematchVotes).toEqual([]);
+    const tttState = tttRoom.state as TicTacToeState;
+    expect(tttState.board).toHaveLength(9);
+    expect(tttState.board[4]).toBe('X');
+    expect(tttState.board[0]).toBeNull();
+
+    // 2. Cross Math serialization + null grid restoration
+    const crossRoom: GameRoom = {
+      code: 'MATHRT',
+      gameId: 'cross-math',
+      isPrivate: true,
+      maxPlayers: 14,
+      options: { crossDifficulty: 'easy' },
+      status: 'active',
+      countdown: 0,
+      players: [
+        { playerId: 'h', name: 'Host', role: 'host', ready: true, connected: true, disconnectedAt: undefined },
+        { playerId: 'g', name: 'Guest', role: 'guest', ready: true, connected: true },
+      ],
+      winnerRole: null,
+      rematchVotes: [],
+      state: createInitialGameState('cross-math', { crossDifficulty: 'easy' }),
+      createdAt: 2000,
+    };
+    initializeRaceRun(crossRoom);
+    const serialized = serializeRoomForRtdb(crossRoom);
+    expect(JSON.stringify(serialized)).not.toContain('undefined');
+    const restoredCross = normalizeRoomFromRtdb(serialized)!;
+    const restoredState = restoredCross.state as CrossMathRaceState;
+    expect(restoredState.puzzle.grid.length).toBe(restoredState.puzzle.rows);
+    expect(restoredState.puzzle.grid[0].length).toBe(restoredState.puzzle.cols);
+
+    // 3. Pixel Pong merges separate paddle paths cleanly
+    const pongNorm = normalizeRoomFromRtdb({
+      code: 'PONG99',
+      gameId: 'pixel-pong',
+      isPrivate: false,
+      maxPlayers: 2,
+      status: 'active',
+      countdown: 0,
+      players: {
+        p1: { playerId: 'p1', name: 'Host', role: 'host', ready: true, connected: true },
+      },
+      paddles: { host: 92, guest: 210 },
+      state: { ballX: 250, ballY: 140, p1Score: 3, p2Score: 2, status: 'active' },
+      createdAt: 3000,
+    })!;
+    const pongState = pongNorm.state as PongRoomState;
+    expect(pongState.p1Y).toBe(92);
+    expect(pongState.p2Y).toBe(210);
+    expect(pongState.p1Score).toBe(3);
   });
 });
 

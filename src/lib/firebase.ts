@@ -1,16 +1,60 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import { getDatabase, type Database } from 'firebase/database';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
+const envRtdbUrl =
+  typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_DATABASE_URL
+    ? String(import.meta.env.VITE_FIREBASE_DATABASE_URL).trim().replace(/\/+$/, '')
+    : '';
+const configRtdbUrl =
+  (firebaseConfig as { databaseURL?: string }).databaseURL?.trim().replace(/\/+$/, '') ?? '';
+
+export const rtdbDatabaseUrl =
+  envRtdbUrl || configRtdbUrl || `https://${firebaseConfig.projectId}-default-rtdb.firebaseio.com`;
+
+let _rtdb: Database | null = null;
+export function getRtdb(): Database {
+  if (!_rtdb) {
+    _rtdb = getDatabase(app, rtdbDatabaseUrl);
+  }
+  return _rtdb;
+}
+
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const rtdb = getRtdb();
 export const auth = getAuth(app);
 export const googleAuthProvider = new GoogleAuthProvider();
 
 export const signInWithGoogle = () => signInWithPopup(auth, googleAuthProvider);
 export const logOut = () => signOut(auth);
+
+export async function checkRtdbAvailability(): Promise<{ ok: boolean; reason?: 'not-provisioned' | 'permission-denied' | 'offline' }> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { ok: false, reason: 'offline' };
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(`${rtdbDatabaseUrl}/rooms.json?shallow=true`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.status === 404) {
+      return { ok: false, reason: 'not-provisioned' };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, reason: 'permission-denied' };
+    }
+    return { ok: res.ok };
+  } catch {
+    return { ok: false, reason: 'offline' };
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',

@@ -9,7 +9,6 @@ import { useArcadeStore } from '../store/useArcadeStore';
 export const HomePage: React.FC = () => {
   const downloadedGames = useArcadeStore((s) => s.downloadedGames);
   const isBrowserOnline = useArcadeStore((s) => s.isBrowserOnline);
-  const isApiReachable = useArcadeStore((s) => s.isApiReachable);
   const xp = useArcadeStore((s) => s.xp);
   const level = useArcadeStore((s) => s.level);
 
@@ -80,14 +79,10 @@ export const HomePage: React.FC = () => {
         <div className="nb-card bg-[#6685FF] text-white p-5">
           <div className="font-mono text-xs opacity-90">MULTIPLAYER STATUS</div>
           <div className="font-display text-2xl sm:text-3xl mt-1">
-            {!isBrowserOnline ? 'OFFLINE' : isApiReachable ? 'LIVE 1V1' : 'ONLINE'}
+            {isBrowserOnline ? 'LIVE 1V1' : 'OFFLINE'}
           </div>
           <div className="text-xs opacity-90 mt-1">
-            {!isBrowserOnline
-              ? 'Reconnect to play online'
-              : isApiReachable
-                ? 'Pong · Tic-Tac-Toe · Chess'
-                : 'Cloud Saves · Local 2P Ready'}
+            {isBrowserOnline ? 'Pong · Dots · Chess · Races' : 'Reconnect to play online'}
           </div>
         </div>
       </section>

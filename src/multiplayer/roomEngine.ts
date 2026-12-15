@@ -72,6 +72,7 @@ export interface RoomPlayer {
   role: 'host' | 'guest';
   ready: boolean;
   connected: boolean;
+  joinedAt?: number;
   disconnectedAt?: number;
 }
 
@@ -174,7 +175,9 @@ export interface GameRoom {
   winnerRole: 'host' | 'guest' | 'draw' | null;
   rematchVotes: string[];
   state: AnyRoomGameState;
+  paddles?: { host?: number; guest?: number };
   createdAt: number;
+  updatedAt?: number;
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -721,4 +724,376 @@ export function stepPongPhysics(room: GameRoom): void {
     room.status = 'finished';
     room.winnerRole = hostWon ? 'host' : 'guest';
   }
+}
+
+export function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function toRecordOrArrayItem<T>(raw: unknown, idx: number): T | undefined {
+  if (Array.isArray(raw)) return raw[idx] as T | undefined;
+  if (raw && typeof raw === 'object') {
+    return (raw as Record<string, T>)[String(idx)];
+  }
+  return undefined;
+}
+
+function toTypedArray<T>(raw: unknown): T[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.filter((v): v is T => v !== undefined);
+  if (typeof raw === 'object') {
+    return Object.entries(raw as Record<string, T>)
+      .sort(([a], [b]) => {
+        const na = Number(a);
+        const nb = Number(b);
+        if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+        return a.localeCompare(b);
+      })
+      .map(([, v]) => v);
+  }
+  return [];
+}
+
+function normalizePlayersFromRtdb(rawPlayers: unknown): RoomPlayer[] {
+  const list = toTypedArray<Partial<RoomPlayer>>(rawPlayers)
+    .filter((p): p is Partial<RoomPlayer> & { playerId: string } => Boolean(p && typeof p.playerId === 'string'))
+    .map((p) => ({
+      playerId: p.playerId,
+      name: typeof p.name === 'string' && p.name.trim() ? p.name : 'Player',
+      role: (p.role === 'host' ? 'host' : 'guest') as 'host' | 'guest',
+      ready: Boolean(p.ready),
+      connected: p.connected !== false,
+      joinedAt: typeof p.joinedAt === 'number' ? p.joinedAt : undefined,
+      disconnectedAt: typeof p.disconnectedAt === 'number' ? p.disconnectedAt : undefined,
+    }));
+
+  list.sort((a, b) => {
+    if (a.role === 'host' && b.role !== 'host') return -1;
+    if (b.role === 'host' && a.role !== 'host') return 1;
+    return (a.joinedAt ?? 0) - (b.joinedAt ?? 0);
+  });
+  return list;
+}
+
+function normalizeCrossMathPuzzleFromRtdb(rawPuzzle: unknown, difficulty: CrossDifficulty): CrossMathPuzzle {
+  const p = (rawPuzzle && typeof rawPuzzle === 'object' ? rawPuzzle : {}) as Partial<CrossMathPuzzle>;
+  const rows = Number(p.rows ?? (difficulty === 'easy' ? 7 : difficulty === 'medium' ? 9 : 11));
+  const cols = Number(p.cols ?? (difficulty === 'easy' ? 9 : difficulty === 'medium' ? 9 : 11));
+
+  const grid: CrossMathPuzzle['grid'] = Array.from({ length: rows }, (_, r) => {
+    const rawRow = toRecordOrArrayItem<unknown>(p.grid, r);
+    return Array.from({ length: cols }, (__, c) => {
+      const cell = toRecordOrArrayItem<Record<string, unknown> | null>(rawRow, c);
+      if (!cell || typeof cell !== 'object' || typeof cell.kind !== 'string') {
+        return null;
+      }
+      if (cell.kind === 'op') {
+        return { kind: 'op', symbol: cell.symbol as '+' | '−' | '×' | '÷' | '=' };
+      }
+      if (cell.kind === 'clue') {
+        return { kind: 'clue', value: Number(cell.value ?? 0) };
+      }
+      if (cell.kind === 'input') {
+        return {
+          kind: 'input',
+          solution: Number(cell.solution ?? -1),
+          userValue: typeof cell.userValue === 'number' ? cell.userValue : null,
+          bankTileId: typeof cell.bankTileId === 'string' ? cell.bankTileId : null,
+        };
+      }
+      return null;
+    });
+  });
+
+  const equations = toTypedArray<{ id?: string; cells?: unknown; op?: string }>(p.equations).map((eq, idx) => ({
+    id: typeof eq.id === 'string' ? eq.id : `eq-${idx}`,
+    cells: toTypedArray<unknown>(eq.cells).map((pair) => {
+      const r = Number(toRecordOrArrayItem<number>(pair, 0) ?? 0);
+      const c = Number(toRecordOrArrayItem<number>(pair, 1) ?? 0);
+      return [r, c] as [number, number];
+    }),
+    op: (eq.op as '+' | '−' | '×' | '÷') ?? '+',
+  }));
+
+  const bank = toTypedArray<{ id?: string; value?: number; used?: boolean }>(p.bank).map((t, idx) => ({
+    id: typeof t.id === 'string' ? t.id : `tile-${idx}`,
+    value: Number(t.value ?? 0),
+    used: Boolean(t.used),
+  }));
+
+  return {
+    difficulty: (p.difficulty === 'easy' || p.difficulty === 'hard' ? p.difficulty : difficulty),
+    rows,
+    cols,
+    grid,
+    equations,
+    bank,
+  };
+}
+
+function normalizeGameStateFromRtdb(
+  gameId: MultiplayerGameId,
+  rawState: unknown,
+  options: RoomOptions = {},
+  rawPaddles?: { host?: unknown; guest?: unknown },
+): AnyRoomGameState {
+  const s = (rawState && typeof rawState === 'object' ? rawState : {}) as Record<string, unknown>;
+
+  if (gameId === 'tic-tac-toe') {
+    const board = Array.from({ length: 9 }, (_, i) => {
+      const v = toRecordOrArrayItem<string | null>(s.board, i);
+      return v === 'X' || v === 'O' ? v : null;
+    });
+    const rawWinLine = toTypedArray<number>(s.winLine).map(Number);
+    return {
+      board,
+      turn: s.turn === 'O' ? 'O' : 'X',
+      winner: s.winner === 'X' || s.winner === 'O' || s.winner === 'DRAW' ? s.winner : null,
+      winLine: rawWinLine.length > 0 ? rawWinLine : null,
+    } satisfies TicTacToeState;
+  }
+
+  if (gameId === 'chess-arena') {
+    return {
+      fen: typeof s.fen === 'string' && s.fen ? s.fen : new Chess().fen(),
+      history: toTypedArray<string>(s.history).map(String),
+      whiteClock: Number(s.whiteClock ?? 300),
+      blackClock: Number(s.blackClock ?? 300),
+      winner: s.winner === 'w' || s.winner === 'b' || s.winner === 'DRAW' ? s.winner : null,
+    } satisfies ChessRoomState;
+  }
+
+  if (gameId === 'memory-match') {
+    const pairs: 8 | 10 | 18 =
+      s.pairs === 10 || s.pairs === 18
+        ? s.pairs
+        : options.memoryPairs === 10 || options.memoryPairs === 18
+          ? options.memoryPairs
+          : 8;
+    const totalCards = pairs * 2;
+    const cards: MemoryMatchCardState[] = Array.from({ length: totalCards }, (_, i) => {
+      const c = toRecordOrArrayItem<Partial<MemoryMatchCardState>>(s.cards, i);
+      return {
+        id: typeof c?.id === 'number' ? c.id : i,
+        symbol: typeof c?.symbol === 'string' ? c.symbol : '?',
+        flipped: Boolean(c?.flipped),
+        matchedBy: c?.matchedBy === 'host' || c?.matchedBy === 'guest' ? c.matchedBy : null,
+      };
+    });
+    return {
+      pairs,
+      cards,
+      openIndices: toTypedArray<number>(s.openIndices).map(Number),
+      turn: s.turn === 'guest' ? 'guest' : 'host',
+      locked: Boolean(s.locked),
+      hostPairs: Number(s.hostPairs ?? 0),
+      guestPairs: Number(s.guestPairs ?? 0),
+      moves: Number(s.moves ?? 0),
+      winner: s.winner === 'host' || s.winner === 'guest' || s.winner === 'DRAW' ? s.winner : null,
+    } satisfies MemoryMatchRoomState;
+  }
+
+  if (gameId === 'dots-and-boxes') {
+    const size: BoxGridSize =
+      s.size === 4 || s.size === 6
+        ? s.size
+        : options.dotsSize === 4 || options.dotsSize === 6
+          ? options.dotsSize
+          : 5;
+    const toOwner = (val: unknown): 0 | 1 | 2 => (val === 1 ? 1 : val === 2 ? 2 : 0);
+    const hEdges = Array.from({ length: size + 1 }, (_, r) => {
+      const row = toRecordOrArrayItem<unknown>(s.hEdges, r);
+      return Array.from({ length: size }, (__, c) => toOwner(toRecordOrArrayItem<number>(row, c)));
+    });
+    const vEdges = Array.from({ length: size }, (_, r) => {
+      const row = toRecordOrArrayItem<unknown>(s.vEdges, r);
+      return Array.from({ length: size + 1 }, (__, c) => toOwner(toRecordOrArrayItem<number>(row, c)));
+    });
+    const boxes = Array.from({ length: size }, (_, r) => {
+      const row = toRecordOrArrayItem<unknown>(s.boxes, r);
+      return Array.from({ length: size }, (__, c) => toOwner(toRecordOrArrayItem<number>(row, c)));
+    });
+    const rawLast = s.lastMove as Partial<DotsMove> | undefined;
+    const lastMove =
+      rawLast && (rawLast.orientation === 'h' || rawLast.orientation === 'v')
+        ? { orientation: rawLast.orientation, r: Number(rawLast.r ?? 0), c: Number(rawLast.c ?? 0) }
+        : null;
+    return {
+      size,
+      hEdges,
+      vEdges,
+      boxes,
+      turn: s.turn === 2 ? 2 : 1,
+      lastMove,
+      p1Score: Number(s.p1Score ?? 0),
+      p2Score: Number(s.p2Score ?? 0),
+      winner: s.winner === 'host' || s.winner === 'guest' || s.winner === 'DRAW' ? s.winner : null,
+    } satisfies DotsRoomState;
+  }
+
+  if (gameId === 'cross-math') {
+    const difficulty: CrossDifficulty =
+      s.difficulty === 'easy' || s.difficulty === 'hard'
+        ? s.difficulty
+        : options.crossDifficulty === 'easy' || options.crossDifficulty === 'hard'
+          ? options.crossDifficulty
+          : 'medium';
+    const standings = toTypedArray<Partial<RaceStanding>>(s.standings).map((st) => ({
+      playerId: String(st.playerId ?? ''),
+      name: String(st.name ?? 'Player'),
+      status: (st.status === 'finished' || st.status === 'lost' ? st.status : 'solving') as RaceStanding['status'],
+      rank: typeof st.rank === 'number' ? st.rank : null,
+      elapsedMs: typeof st.elapsedMs === 'number' ? st.elapsedMs : null,
+      moves: typeof st.moves === 'number' ? st.moves : undefined,
+    }));
+    return {
+      difficulty,
+      puzzle: normalizeCrossMathPuzzleFromRtdb(s.puzzle, difficulty),
+      startedAt: typeof s.startedAt === 'number' ? s.startedAt : null,
+      standings,
+      winnerName: typeof s.winnerName === 'string' ? s.winnerName : null,
+    } satisfies CrossMathRaceState;
+  }
+
+  if (gameId === 'sliding-puzzle') {
+    const size: PuzzleSize =
+      s.size === 3 || s.size === 5
+        ? s.size
+        : options.slidingSize === 3 || options.slidingSize === 5
+          ? options.slidingSize
+          : 4;
+    const initialBoard = Array.from({ length: size * size }, (_, i) =>
+      Number(toRecordOrArrayItem<number>(s.initialBoard, i) ?? 0),
+    );
+    const standings = toTypedArray<Partial<RaceStanding>>(s.standings).map((st) => ({
+      playerId: String(st.playerId ?? ''),
+      name: String(st.name ?? 'Player'),
+      status: (st.status === 'finished' || st.status === 'lost' ? st.status : 'solving') as RaceStanding['status'],
+      rank: typeof st.rank === 'number' ? st.rank : null,
+      elapsedMs: typeof st.elapsedMs === 'number' ? st.elapsedMs : null,
+      moves: typeof st.moves === 'number' ? st.moves : undefined,
+    }));
+    return {
+      size,
+      initialBoard,
+      startedAt: typeof s.startedAt === 'number' ? s.startedAt : null,
+      standings,
+      winnerName: typeof s.winnerName === 'string' ? s.winnerName : null,
+    } satisfies SlidingPuzzleRaceState;
+  }
+
+  const p1Paddle = typeof rawPaddles?.host === 'number' ? rawPaddles.host : Number(s.p1Y ?? 153);
+  const p2Paddle = typeof rawPaddles?.guest === 'number' ? rawPaddles.guest : Number(s.p2Y ?? 153);
+  return {
+    p1Y: p1Paddle,
+    p2Y: p2Paddle,
+    ballX: Number(s.ballX ?? 300),
+    ballY: Number(s.ballY ?? 190),
+    vx: Number(s.vx ?? 4.8),
+    vy: Number(s.vy ?? 2.3),
+    p1Score: Number(s.p1Score ?? 0),
+    p2Score: Number(s.p2Score ?? 0),
+    status: s.status === 'active' || s.status === 'finished' ? s.status : 'waiting',
+    winnerName: typeof s.winnerName === 'string' ? s.winnerName : null,
+  } satisfies PongRoomState;
+}
+
+export function normalizeRoomFromRtdb(raw: unknown): GameRoom | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.code !== 'string' || typeof r.gameId !== 'string') return null;
+  if (!ALL_MULTIPLAYER_GAME_IDS.includes(r.gameId as MultiplayerGameId)) return null;
+
+  const gameId = r.gameId as MultiplayerGameId;
+  const options = (r.options && typeof r.options === 'object' ? r.options : {}) as RoomOptions;
+  const players = normalizePlayersFromRtdb(r.players);
+  const paddles =
+    r.paddles && typeof r.paddles === 'object'
+      ? (r.paddles as { host?: unknown; guest?: unknown })
+      : undefined;
+
+  return {
+    code: r.code.toUpperCase(),
+    gameId,
+    isPrivate: Boolean(r.isPrivate),
+    maxPlayers: Number(r.maxPlayers ?? getMaxPlayersForGame(gameId)),
+    options,
+    status:
+      r.status === 'countdown' || r.status === 'active' || r.status === 'finished'
+        ? r.status
+        : 'waiting',
+    countdown: Number(r.countdown ?? 0),
+    players,
+    winnerRole:
+      r.winnerRole === 'host' || r.winnerRole === 'guest' || r.winnerRole === 'draw'
+        ? r.winnerRole
+        : null,
+    rematchVotes: toTypedArray<string>(r.rematchVotes).map(String),
+    state: normalizeGameStateFromRtdb(gameId, r.state, options, paddles),
+    paddles: paddles
+      ? {
+          host: typeof paddles.host === 'number' ? paddles.host : undefined,
+          guest: typeof paddles.guest === 'number' ? paddles.guest : undefined,
+        }
+      : undefined,
+    createdAt: Number(r.createdAt ?? Date.now()),
+    updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : undefined,
+  };
+}
+
+export function serializeRoomForRtdb(room: GameRoom): Record<string, unknown> {
+  const playersMap: Record<string, RoomPlayer> = {};
+  room.players.forEach((p, idx) => {
+    playersMap[p.playerId] = {
+      ...p,
+      joinedAt: p.joinedAt ?? idx + 1,
+    };
+  });
+
+  let stateForStorage: unknown = room.state;
+  if (room.gameId === 'tic-tac-toe') {
+    const t = room.state as TicTacToeState;
+    stateForStorage = {
+      ...t,
+      board: t.board.map((cell) => cell ?? ''),
+    };
+  } else if (room.gameId === 'cross-math') {
+    const cm = room.state as CrossMathRaceState;
+    stateForStorage = {
+      ...cm,
+      puzzle: {
+        ...cm.puzzle,
+        grid: cm.puzzle.grid.map((row) => row.map((cell) => cell ?? 0)),
+      },
+    };
+  }
+
+  return stripUndefinedDeep({
+    code: room.code,
+    gameId: room.gameId,
+    isPrivate: room.isPrivate,
+    maxPlayers: room.maxPlayers,
+    options: room.options ?? {},
+    status: room.status,
+    countdown: room.countdown,
+    players: playersMap,
+    winnerRole: room.winnerRole,
+    rematchVotes: room.rematchVotes,
+    state: stateForStorage,
+    paddles: room.paddles,
+    createdAt: room.createdAt,
+    updatedAt: Date.now(),
+  });
 }
