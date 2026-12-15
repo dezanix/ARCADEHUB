@@ -14,7 +14,10 @@ import { BrickBreakerGame } from './BrickBreakerGame';
 import { SudokuMasterGame } from './SudokuMasterGame';
 import { SlidingPuzzleGame } from './SlidingPuzzleGame';
 import { SolitaireGame } from './SolitaireGame';
-import { ExternalIframeGameAdapter } from './ExternalIframeGameAdapter';
+import { AimTrainerGame } from './AimTrainerGame';
+import { ReactionTimeGame } from './ReactionTimeGame';
+import { DotsAndBoxesGame } from './DotsAndBoxesGame';
+import { CrossMathGame } from './CrossMathGame';
 
 export const GAME_COMPONENTS: Record<string, React.FC<GameComponentProps>> = {
   'snake-rush': SnakeRushGame,
@@ -31,14 +34,10 @@ export const GAME_COMPONENTS: Record<string, React.FC<GameComponentProps>> = {
   'sudoku-master': SudokuMasterGame,
   'sliding-puzzle': SlidingPuzzleGame,
   'solitaire': SolitaireGame,
-  'neon-pinball': ExternalIframeGameAdapter,
-  'neon-golf': ExternalIframeGameAdapter,
-  'neon-tanks': ExternalIframeGameAdapter,
-  'neon-lander': ExternalIframeGameAdapter,
-  'neon-nonogram': ExternalIframeGameAdapter,
-  'neon-circuit': ExternalIframeGameAdapter,
-  'aim-trainer': ExternalIframeGameAdapter,
-  'reaction-time': ExternalIframeGameAdapter,
+  'aim-trainer': AimTrainerGame,
+  'reaction-time': ReactionTimeGame,
+  'dots-and-boxes': DotsAndBoxesGame,
+  'cross-math': CrossMathGame,
 };
 
 export function resolveGameComponent(slug: string): React.FC<GameComponentProps> | null {

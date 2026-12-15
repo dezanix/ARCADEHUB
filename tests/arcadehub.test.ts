@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
 import { GAME_CATALOG, ACHIEVEMENT_CATALOG } from '../src/games/catalog';
@@ -19,6 +17,16 @@ import {
   dealKlondike,
 } from '../src/games/SolitaireGame';
 import {
+  applyDotsMove,
+  countPlayerScores,
+  createEmptyDotsState,
+  pickSmartDotsMove,
+} from '../src/games/DotsAndBoxesGame';
+import {
+  evaluateCrossMathBoard,
+  generateCrossMathPuzzle,
+} from '../src/games/CrossMathGame';
+import {
   applyChessMove,
   applyTicTacToeMove,
   createInitialGameState,
@@ -29,8 +37,8 @@ import {
 } from '../src/multiplayer/roomEngine';
 
 describe('ARCADEHUB Game Catalog & SDK Registry', () => {
-  it('contains 22 complete offline-compatible games with verified metadata and excludes removed titles', () => {
-    expect(GAME_CATALOG.length).toBe(22);
+  it('contains 18 native offline-compatible games with zero external third-party iframes', () => {
+    expect(GAME_CATALOG.length).toBe(18);
     const seenSlugs = new Set<string>();
     for (const game of GAME_CATALOG) {
       expect(seenSlugs.has(game.slug)).toBe(false);
@@ -38,46 +46,27 @@ describe('ARCADEHUB Game Catalog & SDK Registry', () => {
 
       expect(game.offlineCompatible).toBe(true);
       expect(game.integrationStatus).toBe('verified');
+      expect(game.integrationMode).toBe('native');
       expect(game.version).toMatch(/^\d+\.\d+\.\d+$/);
       expect(game.originalAuthor.trim().length).toBeGreaterThan(0);
-      expect(game.sourceRepository.trim().length).toBeGreaterThan(0);
-      expect(game.attributionRequirements.trim().length).toBeGreaterThan(0);
-      expect(['MIT', 'Apache-2.0', 'CC0', 'BSD-2-Clause', 'BSD-3-Clause']).toContain(game.license);
+      expect(['MIT', 'Apache-2.0', 'BSD-2-Clause']).toContain(game.license);
       expect(resolveGameComponent(game.slug)).toBeDefined();
       expect(GAME_COMPONENTS[game.slug]).toBeTruthy();
     }
 
-    for (const removed of ['line-trap', 'ludo-classic', 'hex-puzzle', 'sports-football', 'slope-track']) {
+    for (const removed of [
+      'neon-pinball',
+      'neon-golf',
+      'neon-tanks',
+      'neon-lander',
+      'neon-nonogram',
+      'neon-circuit',
+    ]) {
       expect(seenSlugs.has(removed)).toBe(false);
       expect(resolveGameComponent(removed)).toBeNull();
     }
-    expect(GAME_CATALOG.find((g) => g.slug === 'sliding-puzzle')?.integrationMode).toBe('native');
-    expect(GAME_CATALOG.find((g) => g.slug === 'solitaire')?.integrationMode).toBe('native');
-  });
-
-  it('verifies every remaining imported iframe game has local files, LICENSE.txt, and zero external runtime CDN tags', () => {
-    const iframeGames = GAME_CATALOG.filter((g) => g.integrationMode === 'iframe');
-    expect(iframeGames.length).toBe(8);
-
-    for (const game of iframeGames) {
-      expect(game.iframeSrc).toBe(`/games/${game.slug}/index.html`);
-
-      const gameDir = path.resolve(process.cwd(), 'public', 'games', game.slug);
-      const htmlPath = path.join(gameDir, 'index.html');
-      const licensePath = path.join(gameDir, 'LICENSE.txt');
-
-      expect(fs.existsSync(htmlPath)).toBe(true);
-      expect(fs.existsSync(licensePath)).toBe(true);
-
-      for (const assetUrl of game.requiredAssets) {
-        if (assetUrl.startsWith('/games/')) {
-          const assetFile = path.resolve(process.cwd(), 'public', assetUrl.slice(1));
-          expect(fs.existsSync(assetFile)).toBe(true);
-        }
-      }
-
-      const html = fs.readFileSync(htmlPath, 'utf8');
-      expect(html).not.toMatch(/<(?:script|link)\b[^>]*(?:src|href)=["']https?:\/\//i);
+    for (const expected of ['aim-trainer', 'reaction-time', 'dots-and-boxes', 'cross-math', 'sliding-puzzle', 'solitaire']) {
+      expect(seenSlugs.has(expected)).toBe(true);
     }
   });
 
@@ -98,7 +87,6 @@ describe('Native 15 Sliding Puzzle & Klondike Solitaire Engines', () => {
     }
     const solved = createSolvedBoard(4);
     expect(isSolved(solved)).toBe(true);
-    // Slide whole bottom row left-to-right into blank index 15
     const shifted = slideTileAt(solved, 4, 12);
     expect(shifted?.steps).toBe(3);
     expect(shifted?.board[12]).toBe(0);
@@ -127,6 +115,43 @@ describe('Native 15 Sliding Puzzle & Klondike Solitaire Engines', () => {
     expect(canMoveToTableau(blackKing, [])).toBe(true);
     expect(canMoveToTableau(redQueen, [])).toBe(false);
     expect(canMoveToTableau(redQueen, [blackKing])).toBe(true);
+  });
+});
+
+describe('Native Dots & Boxes and Cross Math Engines', () => {
+  it('claims completed boxes, awards bonus turns, and selects valid AI moves in Dots & Boxes', () => {
+    let state = createEmptyDotsState(4);
+    state = applyDotsMove(state, { orientation: 'h', r: 0, c: 0 })!.next;
+    expect(state.turn).toBe(2);
+    state = applyDotsMove(state, { orientation: 'v', r: 0, c: 0 })!.next;
+    expect(state.turn).toBe(1);
+    state = applyDotsMove(state, { orientation: 'v', r: 0, c: 1 })!.next;
+    expect(state.turn).toBe(2);
+    // AI should immediately close the 3-sided box [0,0] and retain its turn
+    const aiPick = pickSmartDotsMove(state);
+    expect(aiPick).toEqual({ orientation: 'h', r: 1, c: 0 });
+    const capturedRes = applyDotsMove(state, aiPick!)!;
+    expect(capturedRes.captured).toBe(1);
+    expect(capturedRes.next.turn).toBe(2);
+    expect(countPlayerScores(capturedRes.next).p2).toBe(1);
+  });
+
+  it('generates 100% consistent solvable Cross Math puzzles across Easy, Medium, and Hard', () => {
+    for (const diff of ['easy', 'medium', 'hard'] as const) {
+      for (let i = 0; i < 10; i++) {
+        const puzzle = generateCrossMathPuzzle(diff);
+        expect(puzzle.equations.length).toBeGreaterThanOrEqual(5);
+        // Fill every input cell with its exact solution and verify all equations hold
+        const solvedGrid = puzzle.grid.map((row) =>
+          row.map((cell) =>
+            cell?.kind === 'input' ? { ...cell, userValue: cell.solution } : cell,
+          ),
+        );
+        const evalRes = evaluateCrossMathBoard({ ...puzzle, grid: solvedGrid });
+        expect(evalRes.allFilled).toBe(true);
+        expect(evalRes.allValid).toBe(true);
+      }
+    }
   });
 });
 

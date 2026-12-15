@@ -146,6 +146,51 @@ const BespokeSvgArt: React.FC<{ artKey: string; accent: string }> = ({ artKey, a
           <text x="280" y="172" textAnchor="middle" fontWeight="900" fontSize="48" fill="#E11D48">♥</text>
         </svg>
       );
+    case 'dots-and-boxes':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#FFFDF5" />
+          <rect x="90" y="40" width="220" height="220" fill="#FFFFFF" stroke="#171717" strokeWidth="5" />
+          {/* Claimed boxes */}
+          <rect x="125" y="75" width="75" height="75" fill="#6685FF" />
+          <rect x="200" y="150" width="75" height="75" fill="#FF70A6" />
+          {/* Colored Edges */}
+          <line x1="125" y1="75" x2="200" y2="75" stroke="#6685FF" strokeWidth="10" strokeLinecap="round" />
+          <line x1="125" y1="75" x2="125" y2="150" stroke="#6685FF" strokeWidth="10" strokeLinecap="round" />
+          <line x1="200" y1="75" x2="200" y2="150" stroke="#6685FF" strokeWidth="10" strokeLinecap="round" />
+          <line x1="125" y1="150" x2="200" y2="150" stroke="#6685FF" strokeWidth="10" strokeLinecap="round" />
+          <line x1="200" y1="150" x2="275" y2="150" stroke="#FF70A6" strokeWidth="10" strokeLinecap="round" />
+          <line x1="200" y1="150" x2="200" y2="225" stroke="#FF70A6" strokeWidth="10" strokeLinecap="round" />
+          <line x1="275" y1="150" x2="275" y2="225" stroke="#FF70A6" strokeWidth="10" strokeLinecap="round" />
+          <line x1="200" y1="225" x2="275" y2="225" stroke="#FF70A6" strokeWidth="10" strokeLinecap="round" />
+          {/* Dots */}
+          {[75, 150, 225].map((y) =>
+            [125, 200, 275].map((x) => (
+              <circle key={`${x}-${y}`} cx={x} cy={y} r="9" fill="#171717" />
+            )),
+          )}
+        </svg>
+      );
+    case 'cross-math':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#FFE14D" />
+          <rect x="45" y="48" width="56" height="56" fill="#FFFDF5" stroke="#171717" strokeWidth="5" />
+          <rect x="108" y="48" width="56" height="56" fill="#B7F7A8" stroke="#171717" strokeWidth="5" />
+          <rect x="171" y="48" width="56" height="56" fill="#FFFFFF" stroke="#171717" strokeWidth="5" />
+          <rect x="234" y="48" width="56" height="56" fill="#B7F7A8" stroke="#171717" strokeWidth="5" />
+          <rect x="297" y="48" width="56" height="56" fill="#FFFDF5" stroke="#171717" strokeWidth="5" />
+          <rect x="171" y="111" width="56" height="56" fill="#FF70A6" stroke="#171717" strokeWidth="5" />
+          <rect x="171" y="174" width="56" height="56" fill="#6685FF" stroke="#171717" strokeWidth="5" />
+          <text x="73" y="86" textAnchor="middle" fontWeight="900" fontSize="26" fill="#171717">17</text>
+          <text x="136" y="86" textAnchor="middle" fontWeight="900" fontSize="28" fill="#171717">−</text>
+          <text x="199" y="86" textAnchor="middle" fontWeight="900" fontSize="26" fill="#171717">6</text>
+          <text x="262" y="86" textAnchor="middle" fontWeight="900" fontSize="28" fill="#171717">=</text>
+          <text x="325" y="86" textAnchor="middle" fontWeight="900" fontSize="26" fill="#171717">11</text>
+          <text x="199" y="149" textAnchor="middle" fontWeight="900" fontSize="28" fill="#171717">×</text>
+          <text x="199" y="212" textAnchor="middle" fontWeight="900" fontSize="26" fill="#FFFFFF">2</text>
+        </svg>
+      );
     case 'sudoku-master':
     default:
       return (

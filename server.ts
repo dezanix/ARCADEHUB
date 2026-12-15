@@ -575,7 +575,6 @@ setInterval(() => {
 
 async function startServer() {
   if (!isProd) {
-    app.use('/games', express.static(path.resolve(__dirname, 'public', 'games'), { redirect: false }));
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {

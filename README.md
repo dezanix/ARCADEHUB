@@ -2,13 +2,13 @@
 
 **Play Anywhere. Compete Everywhere.**
 
-ARCADEHUB is an offline-first browser gaming platform styled in a bold **Neobrutalist** arcade aesthetic. It pairs **14 built-in native games** and **8 verified open-source HTML5 titles** with local IndexedDB save states, Service Worker offline bundle caching, custom cursor themes, and real-time WebSocket 1v1 multiplayer.
+ARCADEHUB is an offline-first browser gaming platform styled in a bold **Neobrutalist** arcade aesthetic. It pairs **18 native ARCADEHUB games** with local IndexedDB save states, Service Worker offline bundle caching, custom cursor themes, and real-time WebSocket 1v1 multiplayer.
 
 ---
 
 ## Features
 
-- **22 Offline-Ready Browser Games**: 14 native React/Canvas games built specifically for ARCADEHUB plus 8 MIT-licensed open-source HTML5 titles running inside a sandboxed Neobrutalist cabinet iframe adapter.
+- **18 Offline-Ready Native Games**: Built specifically for ARCADEHUB in React, TypeScript, and Canvas with crisp `#171717` outlines, hard drop shadows, and zero third-party embeds.
 - **Offline-First PWA**: Workbox Service Worker precaching (`vite-plugin-pwa`), IndexedDB (`Dexie`), and Cache Storage allow individual games or the Essential Pack to run cleanly without internet connectivity.
 - **Real-Time 1v1 Multiplayer**: Server-authoritative WebSocket rooms (`/ws`) with matchmaking, private 6-character room codes, ready countdowns, and rematch voting for **Pixel Pong**, **Tic-Tac-Toe Arena**, and **Chess Arena**.
 - **Chess AI Engine Tiers**: Play against selectable difficulty profiles (`1200`, `1500`, `1800`, `2100` Elo, and `Lc0-BT4` style evaluation) powered by `/api/chess/engine` with local fallback when offline.
@@ -17,9 +17,7 @@ ARCADEHUB is an offline-first browser gaming platform styled in a bold **Neobrut
 
 ---
 
-## Game Library (22 Playable Titles)
-
-### Native ARCADEHUB Engines (14 Games)
+## Game Library (18 Native Titles)
 
 | Game | Genre | Players | Highlights |
 | --- | --- | --- | --- |
@@ -37,21 +35,10 @@ ARCADEHUB is an offline-first browser gaming platform styled in a bold **Neobrut
 | **Sudoku Master** | Logic | 1P | Guaranteed unique-solution 9×9 generator, pencil notes, hints, conflict highlights |
 | **15 Sliding Puzzle** | Puzzle | 1P | Guaranteed-solvable 3×3 / 4×4 / 5×5 boards, multi-tile row shifts, undo, keyboard & swipe |
 | **Klondike Solitaire** | Strategy | 1P | Draw 1 & Draw 3 modes, drag/tap/double-click moves, hints, undo, auto-complete |
-
-### Integrated Open-Source HTML5 Games (8 Games — Sandboxed Cabinet)
-
-All third-party HTML5 titles and their local dependencies (Phaser 4 runtime, fonts, and bundles) are self-hosted under `public/games/` with zero external runtime CDN dependencies:
-
-| Game | Genre | License | Original Author & Source |
-| --- | --- | --- | --- |
-| **Neon Pinball** | Arcade | MIT | TM Hospitality Strategies · [TMHSDigital/GH-Arcade](https://github.com/TMHSDigital/GH-Arcade) |
-| **Neon Golf** | Sports | MIT | TM Hospitality Strategies · [TMHSDigital/GH-Arcade](https://github.com/TMHSDigital/GH-Arcade) |
-| **Neon Tanks** | Shooter | MIT | TM Hospitality Strategies · [TMHSDigital/GH-Arcade](https://github.com/TMHSDigital/GH-Arcade) |
-| **Neon Lander** | Arcade | MIT | TM Hospitality Strategies · [TMHSDigital/GH-Arcade](https://github.com/TMHSDigital/GH-Arcade) |
-| **Neon Nonogram** | Logic | MIT | TM Hospitality Strategies · [TMHSDigital/GH-Arcade](https://github.com/TMHSDigital/GH-Arcade) |
-| **Neon Circuit** | Puzzle | MIT | TM Hospitality Strategies · [TMHSDigital/GH-Arcade](https://github.com/TMHSDigital/GH-Arcade) |
-| **Aim Trainer** | Shooter | MIT | Jeffrey Hamilton · [JeffreyHamilton6399/arcadia](https://github.com/JeffreyHamilton6399/arcadia) |
-| **Reaction Time** | Logic | MIT | Jeffrey Hamilton · [JeffreyHamilton6399/arcadia](https://github.com/JeffreyHamilton6399/arcadia) |
+| **Aim Trainer** | Shooter | 1P | Classic 30s, Precision & Triple Shot modes with concentric targets, accuracy & reaction tracking |
+| **Reaction Time** | Logic | 1P | Sub-millisecond reflex testing across 3-round or 5-round sets with false-start detection |
+| **Dots & Boxes** | Strategy | 1P / 2P | `4×4`, `5×5` & `6×6` grids with chain-aware AI, local 2P, bonus-turn combos & undo |
+| **Cross Math** | Logic | 1P | Interlocking crossword arithmetic equations (`+`, `−`, `×`, `÷`) with Easy/Medium/Hard tiers & Number Bank |
 
 ---
 
@@ -68,11 +55,9 @@ All third-party HTML5 titles and their local dependencies (Phaser 4 runtime, fon
 ## Project Structure
 
 ```text
-├── public/
-│   └── games/                  # Self-hosted open-source HTML5 bundles, shared assets & LICENSE.txt
 ├── src/
-│   ├── components/             # Layout, GameCard, Bespoke SVG GameArtwork, Neobrutalist primitives
-│   ├── games/                  # 14 native game components, ExternalIframeGameAdapter, catalog & registry
+│   ├── components/             # Layout, PreloaderIntro, GameCard, Bespoke SVG GameArtwork, Neobrutalist primitives
+│   ├── games/                  # 18 native game components, catalog & registry
 │   ├── lib/                    # Custom cursor manager, Firebase client helpers
 │   ├── multiplayer/            # Server-authoritative room state & Pong/Chess/Tic-Tac-Toe physics
 │   ├── offline/                # Dexie DB & Cache Storage download manager
@@ -80,7 +65,7 @@ All third-party HTML5 titles and their local dependencies (Phaser 4 runtime, fon
 │   ├── sdk/                    # ArcadeGameSDK lifecycle hooks & Web Audio soundFx synthesizer
 │   └── store/                  # Zustand global arcade state
 ├── tests/
-│   └── arcadehub.test.ts       # Catalog, asset integrity, multiplayer, Sudoku, Chess, Sliding Puzzle & Solitaire tests
+│   └── arcadehub.test.ts       # Catalog, asset integrity, multiplayer, Sudoku, Chess, Sliding Puzzle, Solitaire, Dots & Boxes & Cross Math tests
 ├── server.ts                   # Express API + WebSocket multiplayer server + Vite dev middleware
 └── vite.config.ts              # Vite + Workbox PWA configuration
 ```
@@ -133,10 +118,7 @@ Open `http://localhost:3000` in your browser.
 
 ---
 
-## Third-Party Attributions & Licenses
+## Licenses
 
 - **Native ARCADEHUB Modules**: Built for ARCADEHUB (`Apache-2.0`).
 - **Chess Arena**: Uses [`chess.js`](https://github.com/jhlywa/chess.js) (`BSD-2-Clause`).
-- **GH-Arcade Titles**: Licensed under `MIT` (`Copyright (c) 2026 TM Hospitality Strategies`), bundling local `Press Start 2P` and `Space Grotesk` fonts under `SIL OFL 1.1` and Phaser 4 (`MIT`).
-- **Arcadia Titles**: Licensed under `MIT` (`Copyright (c) 2026 Jeffrey Hamilton`).
-- Each imported game folder inside `public/games/<slug>/` retains its original `LICENSE.txt`, and full attribution is surfaced directly inside the in-game cabinet drawer and Game Details pages.

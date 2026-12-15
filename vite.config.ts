@@ -48,7 +48,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2,json,mp3}'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/ws/, /^\/games\/.+\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
