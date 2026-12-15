@@ -132,4 +132,273 @@
     text-shadow: none;
     -webkit-text-stroke: 0px;
   }
+
+  .preloader-anim,
+  .preloader-exit-curtain {
+    animation: none !important;
+    transition: opacity 250ms ease !important;
+  }
+}
+
+/* === Neo-Brutalism & 1930s Rubber-Hose Preloader Choreography (GPU transform & opacity only) === */
+.font-handwritten {
+  font-family: "Caveat", "Comic Sans MS", "Brush Script MT", cursive;
+}
+
+.preloader-halftone {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.22) 2px, transparent 2px);
+  background-size: 16px 16px;
+}
+
+.preloader-text-stroke {
+  -webkit-text-stroke: 3px #000000;
+  paint-order: stroke fill;
+}
+
+@media (min-width: 640px) {
+  .preloader-text-stroke {
+    -webkit-text-stroke: 4px #000000;
+  }
+}
+
+/* Phase 1: Entrance (0.0s - 0.8s) with snappy overshoot spring */
+@keyframes preloaderPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0) rotate(-10deg) translateY(24px);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08) rotate(2deg) translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg) translateY(0px);
+  }
+}
+
+/* Phase 2: Rhythmic Upbeat Idle Loop (0.8s - 2.2s) */
+@keyframes preloaderBeatHop {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  45% {
+    transform: translateY(-6px) scale(1.015);
+  }
+}
+
+@keyframes preloaderJumpWordHop {
+  0%, 100% {
+    transform: translateY(0px) scale(1) rotate(0deg);
+  }
+  38% {
+    transform: translateY(-24px) scale(1.09, 0.96) rotate(-3deg);
+  }
+  65% {
+    transform: translateY(-10px) scale(1.03) rotate(1.5deg);
+  }
+}
+
+@keyframes preloaderJumpShadowScale {
+  0%, 100% {
+    opacity: 0.95;
+    transform: translate(5px, 5px) scale(1);
+  }
+  38% {
+    opacity: 0.65;
+    transform: translate(11px, 15px) scale(0.92);
+  }
+}
+
+@keyframes preloaderArcadePulse {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  45% {
+    transform: scale(1.045) rotate(-0.8deg);
+  }
+}
+
+@keyframes preloaderArcadeShadowShift {
+  0%, 100% {
+    transform: translate(6px, 6px);
+  }
+  45% {
+    transform: translate(12px, 12px);
+  }
+}
+
+@keyframes preloaderMascotBounce {
+  0%, 100% {
+    transform: translateY(0px) scale(1.04, 0.96) rotate(-2deg);
+  }
+  45% {
+    transform: translateY(-18px) scale(0.96, 1.06) rotate(3deg);
+  }
+}
+
+@keyframes preloaderMascotGroundShadow {
+  0%, 100% {
+    opacity: 0.42;
+    transform: scaleX(1.06);
+  }
+  45% {
+    opacity: 0.22;
+    transform: scaleX(0.76);
+  }
+}
+
+@keyframes preloaderArmWaveLeft {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-18deg);
+  }
+}
+
+@keyframes preloaderArmWaveRight {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(20deg);
+  }
+}
+
+@keyframes preloaderSparklePop {
+  0%, 100% {
+    transform: scale(0.85) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.18) rotate(18deg);
+  }
+}
+
+/* Phase 3: Wavy/Zigzag Liquid + Shutter Exit Wipe (2.2s - 2.8s) */
+@keyframes preloaderLiquidCurtainExit {
+  0% {
+    transform: translateY(0%);
+  }
+  18% {
+    transform: translateY(3%);
+  }
+  100% {
+    transform: translateY(-128%);
+  }
+}
+
+@keyframes preloaderShutterSlice1 {
+  0% {
+    transform: translateY(18%);
+  }
+  100% {
+    transform: translateY(-132%);
+  }
+}
+
+@keyframes preloaderShutterSlice2 {
+  0% {
+    transform: translateY(36%);
+  }
+  100% {
+    transform: translateY(-136%);
+  }
+}
+
+.preloader-pop-mascot {
+  opacity: 0;
+  animation: preloaderPopIn 0.54s cubic-bezier(0.34, 1.56, 0.64, 1) 0.02s forwards;
+  will-change: transform, opacity;
+}
+
+.preloader-pop-lets {
+  opacity: 0;
+  animation: preloaderPopIn 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) 0.1s forwards;
+  will-change: transform, opacity;
+}
+
+.preloader-pop-jump {
+  opacity: 0;
+  animation: preloaderPopIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.18s forwards;
+  will-change: transform, opacity;
+}
+
+.preloader-pop-into {
+  opacity: 0;
+  animation: preloaderPopIn 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) 0.24s forwards;
+  will-change: transform, opacity;
+}
+
+.preloader-pop-arcade {
+  opacity: 0;
+  animation: preloaderPopIn 0.48s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s forwards;
+  will-change: transform, opacity;
+}
+
+.preloader-loop-hop {
+  animation: preloaderBeatHop 0.46s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+
+.preloader-loop-jump-word {
+  animation: preloaderJumpWordHop 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  will-change: transform;
+}
+
+.preloader-loop-jump-shadow {
+  animation: preloaderJumpShadowScale 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.preloader-loop-arcade-pulse {
+  animation: preloaderArcadePulse 0.46s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+
+.preloader-loop-arcade-shadow {
+  animation: preloaderArcadeShadowShift 0.46s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+
+.preloader-loop-mascot {
+  animation: preloaderMascotBounce 0.46s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+
+.preloader-loop-ground-shadow {
+  animation: preloaderMascotGroundShadow 0.46s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.preloader-loop-arm-l {
+  transform-origin: 76px 142px;
+  animation: preloaderArmWaveLeft 0.46s ease-in-out infinite;
+  will-change: transform;
+}
+
+.preloader-loop-arm-r {
+  transform-origin: 184px 142px;
+  animation: preloaderArmWaveRight 0.46s ease-in-out infinite;
+  will-change: transform;
+}
+
+.preloader-loop-sparkle {
+  animation: preloaderSparklePop 0.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.preloader-exit-curtain {
+  animation: preloaderLiquidCurtainExit 0.62s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+  will-change: transform;
+}
+
+.preloader-shutter-cyan {
+  animation: preloaderShutterSlice1 0.62s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+  will-change: transform;
+}
+
+.preloader-shutter-orange {
+  animation: preloaderShutterSlice2 0.62s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+  will-change: transform;
 }
