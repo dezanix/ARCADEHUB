@@ -142,7 +142,14 @@ export const GameDetailsPage: React.FC = () => {
 
             {game.multiplayerSupported && (
               isBrowserOnline ? (
-                game.maxPlayers > 2 ? (
+                game.slug === 'uno-no-mercy' ? (
+                  <Link
+                    to="/play/uno-no-mercy?tab=online"
+                    className="nb-btn bg-[#4169FF] text-white px-5 py-3 text-sm font-bold flex items-center gap-2"
+                  >
+                    <Swords className="w-4 h-4" /> Private Room (2–10P)
+                  </Link>
+                ) : game.maxPlayers > 2 ? (
                   <Link
                     to={`/room?game=${game.slug}`}
                     className="nb-btn bg-[#6685FF] text-white px-5 py-3 text-sm font-bold flex items-center gap-2"

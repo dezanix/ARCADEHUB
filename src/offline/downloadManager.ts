@@ -130,3 +130,38 @@ export async function installEssentialPack(
 export async function listDownloadedGames(): Promise<DownloadedGameRecord[]> {
   return offlineDB.downloaded_games.toArray();
 }
+
+const autoCacheInFlight = new Map<string, Promise<boolean>>();
+
+export async function ensureGameAutoCached(gameId: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return false;
+  }
+  const game = GAME_CATALOG.find((g) => g.id === gameId || g.slug === gameId);
+  if (!game || !game.offlineCompatible) {
+    return false;
+  }
+
+  const inflight = autoCacheInFlight.get(game.id);
+  if (inflight) {
+    return inflight;
+  }
+
+  const task = (async () => {
+    try {
+      const existing = await offlineDB.downloaded_games.get(game.id);
+      if (existing && existing.status === 'ready' && existing.version === game.version) {
+        return false;
+      }
+      await downloadGameOffline(game.id);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      autoCacheInFlight.delete(game.id);
+    }
+  })();
+
+  autoCacheInFlight.set(game.id, task);
+  return task;
+}

@@ -1097,3 +1097,35 @@ export function serializeRoomForRtdb(room: GameRoom): Record<string, unknown> {
     updatedAt: Date.now(),
   });
 }
+
+function convertArrayElementForFirestore(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const out: Record<string, unknown> = {};
+    value.forEach((item, idx) => {
+      out[String(idx)] = convertNestedArraysForFirestore(item);
+    });
+    return out;
+  }
+  return convertNestedArraysForFirestore(value);
+}
+
+function convertNestedArraysForFirestore(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => convertArrayElementForFirestore(item));
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = convertNestedArraysForFirestore(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+export function serializeRoomForFirestore(room: GameRoom): Record<string, unknown> {
+  const base = serializeRoomForRtdb(room);
+  return convertNestedArraysForFirestore(base) as Record<string, unknown>;
+}

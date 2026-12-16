@@ -11,10 +11,19 @@ import {
   Shuffle,
   Trophy,
   Undo2,
+  Wifi,
 } from 'lucide-react';
-import { useGameSdkBridge, type GameComponentProps, type GameLifecycleStatus } from '../sdk/ArcadeGameSDK';
+import {
+  useGameSdkBridge,
+  type GameComponentProps,
+  type GameLifecycleStatus,
+  type MultiplayerContextProps,
+} from '../sdk/ArcadeGameSDK';
 import { soundFx } from '../sdk/soundFx';
 import type { RaceStanding, SlidingPuzzleRaceState } from '../multiplayer/roomEngine';
+import { useLanRoom } from '../multiplayer/useLanRoom';
+import { LanLobbyPanel } from '../components/LanLobbyPanel';
+import { useArcadeStore } from '../store/useArcadeStore';
 import {
   canSlideTile,
   countInversions,
@@ -63,7 +72,11 @@ function computePuzzleScore(size: PuzzleSize, moves: number, seconds: number): n
   return Math.max(150, base - penalty);
 }
 
-export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
+interface SlidingPuzzleCoreProps extends GameComponentProps {
+  onOpenLan?: () => void;
+}
+
+const SlidingPuzzleCore: React.FC<SlidingPuzzleCoreProps> = ({
   metadata,
   savedState,
   onRegisterSdk,
@@ -71,6 +84,7 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
   onSaveSnapshot,
   onMatchFinish,
   multiplayer,
+  onOpenLan,
 }) => {
   const initialSize: PuzzleSize =
     savedState?.size === 3 || savedState?.size === 4 || savedState?.size === 5
@@ -100,7 +114,7 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
     [remoteRace?.standings, multiplayer?.playerId],
   );
 
-  // Sync shared identical starting board when online race starts
+  // Sync shared identical starting board when online/LAN race starts
   useEffect(() => {
     if (!multiplayer || !remoteRace || !Array.isArray(remoteRace.initialBoard)) return;
     const seed = remoteRace.startedAt ?? -1;
@@ -303,7 +317,7 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
                 key={gridSize}
                 type="button"
                 onClick={() => startNewGame(gridSize)}
-                className={`px-3 py-1.5 font-mono text-xs font-bold transition-colors ${
+                className={`px-3 py-1.5 font-mono text-xs font-bold transition-colors whitespace-nowrap ${
                   size === gridSize
                     ? 'bg-[#FFE14D] text-[#171717] border-2 border-[#171717]'
                     : 'text-neutral-700 hover:bg-white'
@@ -315,11 +329,20 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenLan && (
+              <button
+                type="button"
+                onClick={onOpenLan}
+                className="nb-btn bg-[#6685FF] text-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Wifi className="w-3.5 h-3.5" /> LAN Race
+              </button>
+            )}
             <button
               type="button"
               onClick={handleUndo}
               disabled={history.length === 0 || status !== 'PLAYING'}
-              className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+              className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
             >
               <Undo2 className="w-3.5 h-3.5" /> Undo
             </button>
@@ -327,7 +350,7 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
               type="button"
               onClick={() => setStatus((s) => (s === 'PAUSED' ? 'PLAYING' : s === 'PLAYING' ? 'PAUSED' : s))}
               disabled={status === 'GAME_OVER'}
-              className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+              className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
             >
               {status === 'PAUSED' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
               {status === 'PAUSED' ? 'Resume' : 'Pause'}
@@ -342,14 +365,14 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
                 )
               }
               disabled={status === 'GAME_OVER'}
-              className="nb-btn bg-[#B7F7A8] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+              className="nb-btn bg-[#B7F7A8] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" /> Save
             </button>
             <button
               type="button"
               onClick={() => startNewGame(size)}
-              className="nb-btn bg-[#FFE14D] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5"
+              className="nb-btn bg-[#FFE14D] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
             >
               <Shuffle className="w-3.5 h-3.5" /> Shuffle
             </button>
@@ -617,4 +640,77 @@ export const SlidingPuzzleGame: React.FC<GameComponentProps> = ({
       </p>
     </div>
   );
+};
+
+export const SlidingPuzzleGame: React.FC<GameComponentProps> = (props) => {
+  const ownerId = useArcadeStore((s) => s.getOwnerId());
+  const username = useArcadeStore((s) => s.username);
+  const [lanOpen, setLanOpen] = useState(false);
+
+  const lan = useLanRoom(ownerId, username || 'Player', 'sliding-puzzle');
+
+  if (props.multiplayer) {
+    return <SlidingPuzzleCore {...props} />;
+  }
+
+  if (lanOpen) {
+    const rRoom = lan.raceRoom;
+    const isPlayingRace = rRoom && (rRoom.status === 'active' || rRoom.status === 'finished');
+    if (isPlayingRace && rRoom) {
+      const me = rRoom.players.find((p) => p.playerId === ownerId);
+      const opponent = rRoom.players.find((p) => p.playerId !== ownerId);
+      const lanMpContext: MultiplayerContextProps = {
+        roomCode: rRoom.code,
+        playerRole: me?.role ?? 'guest',
+        playerId: ownerId,
+        isHost: lan.isHost,
+        opponentName: opponent?.name ?? 'LAN Rivals',
+        players: rRoom.players,
+        roomStatus: rRoom.status,
+        sendAction: lan.sendAction,
+        latestServerState: rRoom.state as unknown as Record<string, unknown>,
+        connected: lan.connected,
+        onRematchRequest: lan.playAgain,
+      };
+      return (
+        <div className="w-full max-w-[680px] space-y-4">
+          <div className="nb-border-2 bg-[#FFE14D] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs font-bold">
+            <span>
+              LAN RACE · ROOM {rRoom.code} · {rRoom.players.length} PLAYERS
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                lan.leaveRoom();
+                setLanOpen(false);
+              }}
+              className="nb-btn bg-white px-2.5 py-1 text-[11px] font-bold"
+            >
+              Exit LAN Race
+            </button>
+          </div>
+          <SlidingPuzzleCore
+            {...props}
+            multiplayer={lanMpContext}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div className="w-full max-w-[680px]">
+        <LanLobbyPanel
+          lan={lan}
+          myPlayerId={ownerId}
+          fixedGameId="sliding-puzzle"
+          onBack={() => {
+            lan.leaveRoom();
+            setLanOpen(false);
+          }}
+        />
+      </div>
+    );
+  }
+
+  return <SlidingPuzzleCore {...props} onOpenLan={() => setLanOpen(true)} />;
 };

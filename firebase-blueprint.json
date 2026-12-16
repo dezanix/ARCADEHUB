@@ -110,6 +110,42 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "userId", "title", "body", "read", "createdAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Live multiplayer room state for 1v1 duels and up-to-14 player races.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 12, "pattern": "^[A-Z0-9]+$" },
+        "gameId": { "type": "string", "maxLength": 64 },
+        "isPrivate": { "type": "boolean" },
+        "maxPlayers": { "type": "number" },
+        "options": { "type": "object" },
+        "status": { "type": "string", "enum": ["waiting", "countdown", "active", "finished"] },
+        "countdown": { "type": "number" },
+        "players": { "type": "object" },
+        "winnerRole": { "type": "string" },
+        "rematchVotes": { "type": "array" },
+        "state": { "type": "object" },
+        "paddles": { "type": "object" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["code", "gameId", "isPrivate", "maxPlayers", "status", "countdown", "players", "rematchVotes", "state", "createdAt", "updatedAt"]
+    },
+    "MatchmakingTicket": {
+      "title": "MatchmakingTicket",
+      "description": "Public matchmaking queue ticket pointing to a waiting 1v1 room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "minLength": 4, "maxLength": 12 },
+        "gameId": { "type": "string", "maxLength": 64 },
+        "hostId": { "type": "string", "maxLength": 128 },
+        "hostName": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "code", "gameId", "hostId", "hostName", "createdAt"]
     }
   },
   "firestore": {
@@ -140,6 +176,14 @@
     "/notifications/{notifId}": {
       "schema": { "$ref": "#/entities/NotificationItem" },
       "description": "Player notifications."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoom" },
+      "description": "Live multiplayer rooms synced via Firestore snapshots."
+    },
+    "/matchmaking_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/MatchmakingTicket" },
+      "description": "Quick matchmaking queue tickets for open 1v1 lobbies."
     }
   }
 }

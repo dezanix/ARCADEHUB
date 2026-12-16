@@ -1,9 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Delete, Lightbulb, Pause, Play, RotateCcw, Save, Trophy } from 'lucide-react';
-import { useGameSdkBridge, type GameComponentProps, type GameLifecycleStatus } from '../sdk/ArcadeGameSDK';
+import {
+  ArrowUpDown,
+  Delete,
+  Lightbulb,
+  Pause,
+  Play,
+  RotateCcw,
+  Save,
+  Trophy,
+  Wifi,
+} from 'lucide-react';
+import {
+  useGameSdkBridge,
+  type GameComponentProps,
+  type GameLifecycleStatus,
+  type MultiplayerContextProps,
+} from '../sdk/ArcadeGameSDK';
 import { soundFx } from '../sdk/soundFx';
 import type { CrossMathRaceState, RaceStanding } from '../multiplayer/roomEngine';
+import { useLanRoom } from '../multiplayer/useLanRoom';
+import { LanLobbyPanel } from '../components/LanLobbyPanel';
+import { useArcadeStore } from '../store/useArcadeStore';
 import {
+  HARD_MAX_VALUE,
   checkEquation,
   evaluateCrossMathBoard,
   generateCrossMathPuzzle,
@@ -15,7 +34,7 @@ import {
   type MathOp,
 } from './crossMathEngine';
 
-export { checkEquation, evaluateCrossMathBoard, generateCrossMathPuzzle };
+export { HARD_MAX_VALUE, checkEquation, evaluateCrossMathBoard, generateCrossMathPuzzle };
 export type { CrossBankTile, CrossCell, CrossDifficulty, CrossEquation, CrossMathPuzzle, MathOp };
 
 function formatTime(sec: number): string {
@@ -39,7 +58,23 @@ function formatRankLabel(rank: number | null, status: RaceStanding['status']): s
   return `${rank}th`;
 }
 
-export const CrossMathGame: React.FC<GameComponentProps> = ({
+interface ActiveDragState {
+  source: 'bank' | 'cell';
+  tileId: string;
+  value: number;
+  fromCell?: [number, number];
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  active: boolean;
+}
+
+interface CrossMathCoreProps extends GameComponentProps {
+  onOpenLan?: () => void;
+}
+
+const CrossMathCore: React.FC<CrossMathCoreProps> = ({
   metadata,
   savedState,
   onRegisterSdk,
@@ -47,6 +82,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
   onSaveSnapshot,
   onMatchFinish,
   multiplayer,
+  onOpenLan,
 }) => {
   const initialDiff: CrossDifficulty =
     savedState?.difficulty === 'easy' ||
@@ -66,9 +102,15 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
   const [hintsUsed, setHintsUsed] = useState<number>(() => Number(savedState?.hintsUsed ?? 0));
   const [status, setStatus] = useState<GameLifecycleStatus>('PLAYING');
 
+  const [dragState, setDragState] = useState<ActiveDragState | null>(null);
+  const [dragHoverCell, setDragHoverCell] = useState<[number, number] | null>(null);
+  const [dragHoverBank, setDragHoverBank] = useState(false);
+
   const wonRef = useRef(false);
   const raceStartRef = useRef<number | null>(null);
   const submittedRef = useRef(false);
+  const dragRef = useRef<ActiveDragState | null>(null);
+  const suppressClickRef = useRef(false);
 
   const remoteRace = multiplayer?.latestServerState as CrossMathRaceState | undefined;
   const myStanding = useMemo(
@@ -229,6 +271,41 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
     [status],
   );
 
+  const moveOrSwapCellValue = useCallback(
+    (fromR: number, fromC: number, toR: number, toC: number) => {
+      if (status !== 'PLAYING' || (fromR === toR && fromC === toC)) return;
+      setPuzzle((prev) => {
+        const fromCell = prev.grid[fromR]?.[fromC];
+        const toCell = prev.grid[toR]?.[toC];
+        if (
+          !fromCell ||
+          !toCell ||
+          fromCell.kind !== 'input' ||
+          toCell.kind !== 'input' ||
+          fromCell.userValue === null
+        ) {
+          return prev;
+        }
+        const nextGrid = prev.grid.map((row) => row.map((item) => (item ? { ...item } : null)));
+        nextGrid[toR][toC] = {
+          ...toCell,
+          userValue: fromCell.userValue,
+          bankTileId: fromCell.bankTileId,
+        };
+        nextGrid[fromR][fromC] = {
+          ...fromCell,
+          userValue: toCell.userValue,
+          bankTileId: toCell.bankTileId,
+        };
+        return { ...prev, grid: nextGrid };
+      });
+      setSelectedCell(null);
+      setSelectedBankId(null);
+      soundFx.move();
+    },
+    [status],
+  );
+
   const clearCellValue = useCallback(
     (r: number, c: number) => {
       if (status !== 'PLAYING') return;
@@ -246,8 +323,115 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
     [status],
   );
 
+  const sortBankSerially = useCallback(() => {
+    setPuzzle((prev) => ({
+      ...prev,
+      bank: [...prev.bank].sort((a, b) => a.value - b.value || a.id.localeCompare(b.id)),
+    }));
+    soundFx.move();
+  }, []);
+
+  // Pointer-based Drag & Drop (supports mouse + mobile touch smoothly)
+  const beginPointerDrag = (
+    e: React.PointerEvent,
+    payload: Omit<ActiveDragState, 'startX' | 'startY' | 'x' | 'y' | 'active'>,
+  ) => {
+    if (status !== 'PLAYING' || e.button > 0) return;
+    const next: ActiveDragState = {
+      ...payload,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      active: false,
+    };
+    dragRef.current = next;
+    setDragState(next);
+  };
+
+  useEffect(() => {
+    if (!dragState) return;
+
+    const findDropTarget = (clientX: number, clientY: number) => {
+      const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+      const cellEl = el?.closest('[data-cross-cell]') as HTMLElement | null;
+      if (cellEl) {
+        const raw = cellEl.dataset.crossCell ?? '';
+        const [rs, cs] = raw.split(',');
+        const r = Number(rs);
+        const c = Number(cs);
+        if (Number.isInteger(r) && Number.isInteger(c)) {
+          return { cell: [r, c] as [number, number], onBank: false };
+        }
+      }
+      const bankEl = el?.closest('[data-cross-bank]') as HTMLElement | null;
+      if (bankEl) {
+        return { cell: null, onBank: true };
+      }
+      return { cell: null, onBank: false };
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const cur = dragRef.current;
+      if (!cur) return;
+      const dist = Math.hypot(ev.clientX - cur.startX, ev.clientY - cur.startY);
+      const isNowActive = cur.active || dist > 6;
+      const updated: ActiveDragState = {
+        ...cur,
+        x: ev.clientX,
+        y: ev.clientY,
+        active: isNowActive,
+      };
+      dragRef.current = updated;
+      setDragState(updated);
+
+      if (isNowActive) {
+        suppressClickRef.current = true;
+        const target = findDropTarget(ev.clientX, ev.clientY);
+        setDragHoverCell(target.cell);
+        setDragHoverBank(target.onBank && cur.source === 'cell');
+      }
+    };
+
+    const onEnd = (ev: PointerEvent) => {
+      const cur = dragRef.current;
+      dragRef.current = null;
+      setDragState(null);
+      setDragHoverCell(null);
+      setDragHoverBank(false);
+
+      if (cur?.active) {
+        const target = findDropTarget(ev.clientX, ev.clientY);
+        if (target.cell) {
+          const [tr, tc] = target.cell;
+          if (cur.source === 'bank') {
+            placeTileIntoCell(cur.tileId, tr, tc);
+          } else if (cur.source === 'cell' && cur.fromCell) {
+            moveOrSwapCellValue(cur.fromCell[0], cur.fromCell[1], tr, tc);
+          }
+        } else if (target.onBank && cur.source === 'cell' && cur.fromCell) {
+          clearCellValue(cur.fromCell[0], cur.fromCell[1]);
+        }
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 40);
+      } else {
+        suppressClickRef.current = false;
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  }, [Boolean(dragState), placeTileIntoCell, moveOrSwapCellValue, clearCellValue]);
+
   const handleCellClick = (r: number, c: number) => {
-    if (status !== 'PLAYING') return;
+    if (suppressClickRef.current || status !== 'PLAYING') return;
     const cell = puzzle.grid[r][c];
     if (!cell || cell.kind !== 'input') return;
 
@@ -266,7 +450,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
   };
 
   const handleBankTileClick = (tile: CrossBankTile) => {
-    if (status !== 'PLAYING' || tile.used) return;
+    if (suppressClickRef.current || status !== 'PLAYING' || tile.used) return;
     if (selectedCell) {
       placeTileIntoCell(tile.id, selectedCell[0], selectedCell[1]);
       return;
@@ -275,7 +459,6 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
   };
 
   const handleHint = () => {
-    // Hints are strictly disabled in online multiplayer races
     if (multiplayer || status !== 'PLAYING' || evalSummary.allValid) return;
 
     for (let r = 0; r < puzzle.rows; r++) {
@@ -381,6 +564,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
   }, [remoteRace?.standings]);
 
   const solvingRemaining = sortedStandings.filter((s) => s.status === 'solving').length;
+  const numFontClass = puzzle.cols >= 11 ? 'text-[11px] sm:text-sm' : 'text-sm sm:text-lg';
 
   return (
     <div className="w-full max-w-[760px] flex flex-col items-center gap-4 select-none">
@@ -393,7 +577,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
                 key={diff}
                 type="button"
                 onClick={() => startNewPuzzle(diff)}
-                className={`px-3 py-1.5 font-mono text-xs font-bold capitalize ${
+                className={`px-3 py-1.5 font-mono text-xs font-bold capitalize whitespace-nowrap ${
                   puzzle.difficulty === diff
                     ? 'bg-[#FFE14D] text-[#171717] border-2 border-[#171717]'
                     : 'text-neutral-700 hover:bg-white'
@@ -410,12 +594,21 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
         )}
 
         <div className="flex flex-wrap items-center gap-2">
+          {!multiplayer && onOpenLan && (
+            <button
+              type="button"
+              onClick={onOpenLan}
+              className="nb-btn bg-[#6685FF] text-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Wifi className="w-3.5 h-3.5" /> LAN Race
+            </button>
+          )}
           {!multiplayer && (
             <button
               type="button"
               onClick={handleHint}
               disabled={status !== 'PLAYING'}
-              className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+              className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
             >
               <Lightbulb className="w-3.5 h-3.5" /> Hint
             </button>
@@ -424,7 +617,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
             type="button"
             onClick={handleClearBoard}
             disabled={status !== 'PLAYING'}
-            className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+            className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
           >
             <Delete className="w-3.5 h-3.5" /> Clear
           </button>
@@ -434,7 +627,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
                 type="button"
                 onClick={() => setStatus((s) => (s === 'PAUSED' ? 'PLAYING' : s === 'PLAYING' ? 'PAUSED' : s))}
                 disabled={status === 'GAME_OVER'}
-                className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+                className="nb-btn bg-white px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
               >
                 {status === 'PAUSED' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
                 {status === 'PAUSED' ? 'Resume' : 'Pause'}
@@ -449,14 +642,14 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
                   )
                 }
                 disabled={status === 'GAME_OVER'}
-                className="nb-btn bg-[#B7F7A8] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+                className="nb-btn bg-[#B7F7A8] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
               >
                 <Save className="w-3.5 h-3.5" /> Save
               </button>
               <button
                 type="button"
                 onClick={() => startNewPuzzle(puzzle.difficulty)}
-                className="nb-btn bg-[#FFE14D] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5"
+                className="nb-btn bg-[#FFE14D] px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5" /> New
               </button>
@@ -465,7 +658,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
         </div>
       </div>
 
-      {/* Online Race Standings Strip */}
+      {/* Online / LAN Race Standings Strip */}
       {multiplayer && sortedStandings.length > 0 && (
         <div className="w-full nb-border-2 bg-[#FFFDF5] p-3 space-y-2">
           <div className="flex items-center justify-between font-mono text-[11px] font-bold text-neutral-600">
@@ -524,7 +717,7 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
       </div>
 
       {/* Interlocking Cross Math Board */}
-      <div className="relative w-full nb-border nb-shadow-lg bg-white p-2.5 sm:p-4 overflow-x-auto">
+      <div className="relative w-full nb-border nb-shadow-lg bg-white p-2 sm:p-4 overflow-x-auto">
         <div
           className="mx-auto grid gap-1 sm:gap-1.5"
           style={{
@@ -538,20 +731,15 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
                 return <div key={`${r}-${c}`} className="aspect-square" aria-hidden="true" />;
               }
 
-              const eqState = cellHighlightMap.get(`${r},${c}`);
-
+              // Default / Clue numbers NEVER change color even after equations are solved or invalid
               if (cell.kind === 'op' || cell.kind === 'clue') {
                 return (
                   <div
                     key={`${r}-${c}`}
-                    className={`aspect-square border-2 border-[#171717] flex items-center justify-center font-display text-sm sm:text-lg ${
+                    className={`aspect-square border-2 border-[#171717] flex items-center justify-center font-display tabular-nums ${numFontClass} ${
                       cell.kind === 'op'
                         ? 'bg-[#FFE14D] text-[#171717]'
-                        : eqState === 'invalid'
-                          ? 'bg-[#FF70A6] text-[#171717]'
-                          : eqState === 'valid'
-                            ? 'bg-[#B7F7A8] text-[#171717]'
-                            : 'bg-[#FFF3B0] text-[#171717]'
+                        : 'bg-[#FFF3B0] text-[#171717]'
                     }`}
                   >
                     {cell.kind === 'op' ? cell.symbol : cell.value}
@@ -559,25 +747,42 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
                 );
               }
 
+              const eqState = cellHighlightMap.get(`${r},${c}`);
               const isSel = selectedCell?.[0] === r && selectedCell?.[1] === c;
+              const isDropTarget = dragHoverCell?.[0] === r && dragHoverCell?.[1] === c;
               const filled = cell.userValue !== null;
-              const cellBg = isSel
-                ? 'bg-[#6685FF] text-white ring-2 ring-[#171717]'
-                : eqState === 'invalid'
-                  ? 'bg-[#FF70A6] text-[#171717]'
-                  : eqState === 'valid'
-                    ? 'bg-[#B7F7A8] text-[#171717]'
-                    : filled
-                      ? 'bg-[#FFFDF5] text-[#171717]'
-                      : 'bg-neutral-50 hover:bg-[#FFE14D]/40 text-[#171717]';
+              const cellBg = isDropTarget
+                ? 'bg-[#FFE14D] text-[#171717] ring-2 ring-[#6685FF]'
+                : isSel
+                  ? 'bg-[#6685FF] text-white ring-2 ring-[#171717]'
+                  : eqState === 'invalid'
+                    ? 'bg-[#FF70A6] text-[#171717]'
+                    : eqState === 'valid'
+                      ? 'bg-[#B7F7A8] text-[#171717]'
+                      : filled
+                        ? 'bg-[#FFFDF5] text-[#171717]'
+                        : 'bg-neutral-50 hover:bg-[#FFE14D]/40 text-[#171717]';
 
               return (
                 <button
                   key={`${r}-${c}`}
                   type="button"
+                  data-cross-cell={`${r},${c}`}
+                  onPointerDown={(e) => {
+                    if (filled && cell.bankTileId) {
+                      beginPointerDrag(e, {
+                        source: 'cell',
+                        tileId: cell.bankTileId,
+                        value: cell.userValue!,
+                        fromCell: [r, c],
+                      });
+                    }
+                  }}
                   onClick={() => handleCellClick(r, c)}
-                  aria-label={filled ? `Placed ${cell.userValue}, click to remove` : 'Empty number slot'}
-                  className={`aspect-square border-2 border-[#171717] flex items-center justify-center font-display text-sm sm:text-lg cursor-pointer transition-colors ${cellBg}`}
+                  aria-label={filled ? `Placed ${cell.userValue}, drag to move or click to remove` : 'Empty number slot'}
+                  className={`aspect-square border-2 border-[#171717] flex items-center justify-center font-display tabular-nums ${numFontClass} cursor-pointer transition-colors ${
+                    filled ? 'touch-none' : ''
+                  } ${cellBg}`}
                 >
                   {filled ? cell.userValue : ''}
                 </button>
@@ -676,25 +881,53 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
       </div>
 
       {/* Number Bank Tray */}
-      <div className="w-full nb-border bg-[#FFFDF5] p-3 sm:p-4">
-        <div className="font-mono text-[11px] font-bold text-neutral-600 mb-2">
-          NUMBER BANK — Select a blank square &amp; pick a tile (or pick a tile first)
+      <div
+        data-cross-bank="true"
+        className={`w-full nb-border p-3 sm:p-4 transition-colors ${
+          dragHoverBank ? 'bg-[#FFE14D]/40 ring-2 ring-[#6685FF]' : 'bg-[#FFFDF5]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div className="font-mono text-[11px] font-bold text-neutral-600">
+            NUMBER BANK — Tap or Drag &amp; Drop tiles into squares
+          </div>
+          <button
+            type="button"
+            onClick={sortBankSerially}
+            className="nb-btn bg-[#FFE14D] px-2.5 py-1 text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+          >
+            <ArrowUpDown className="w-3 h-3" /> Sort Serial
+          </button>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
           {puzzle.bank.map((tile) => {
             const isSel = selectedBankId === tile.id;
+            const isBeingDragged = dragState?.active && dragState.tileId === tile.id;
             return (
               <button
                 key={tile.id}
                 type="button"
                 disabled={tile.used || status !== 'PLAYING'}
+                onPointerDown={(e) => {
+                  if (!tile.used) {
+                    beginPointerDrag(e, {
+                      source: 'bank',
+                      tileId: tile.id,
+                      value: tile.value,
+                    });
+                  }
+                }}
                 onClick={() => handleBankTileClick(tile)}
-                className={`min-w-[44px] h-[44px] px-2.5 font-display text-lg border-2 border-[#171717] transition-transform ${
+                className={`min-w-[44px] h-[44px] px-2.5 font-display text-lg tabular-nums border-2 border-[#171717] transition-transform ${
+                  !tile.used ? 'touch-none' : ''
+                } ${
                   tile.used
                     ? 'bg-neutral-200 text-neutral-400 opacity-45 cursor-default'
-                    : isSel
-                      ? 'bg-[#6685FF] text-white -translate-y-0.5 shadow-[3px_3px_0px_#171717] cursor-pointer'
-                      : 'bg-[#B7F7A8] text-[#171717] shadow-[2px_2px_0px_#171717] hover:bg-[#FFE14D] cursor-pointer'
+                    : isBeingDragged
+                      ? 'bg-[#FFE14D] opacity-50 scale-95 cursor-grabbing'
+                      : isSel
+                        ? 'bg-[#6685FF] text-white -translate-y-0.5 shadow-[3px_3px_0px_#171717] cursor-pointer'
+                        : 'bg-[#B7F7A8] text-[#171717] shadow-[2px_2px_0px_#171717] hover:bg-[#FFE14D] cursor-grab'
                 }`}
               >
                 {tile.value}
@@ -703,6 +936,91 @@ export const CrossMathGame: React.FC<GameComponentProps> = ({
           })}
         </div>
       </div>
+
+      {/* Floating Drag Ghost */}
+      {dragState?.active && (
+        <div
+          className="fixed z-50 pointer-events-none min-w-[46px] h-[46px] px-2 border-[3px] border-[#171717] bg-[#FFE14D] text-[#171717] flex items-center justify-center font-display text-lg tabular-nums shadow-[4px_4px_0_#171717] -translate-x-1/2 -translate-y-1/2"
+          style={{ left: dragState.x, top: dragState.y }}
+        >
+          {dragState.value}
+        </div>
+      )}
     </div>
   );
+};
+
+export const CrossMathGame: React.FC<GameComponentProps> = (props) => {
+  const ownerId = useArcadeStore((s) => s.getOwnerId());
+  const username = useArcadeStore((s) => s.username);
+  const [lanOpen, setLanOpen] = useState(false);
+
+  const lan = useLanRoom(ownerId, username || 'Player', 'cross-math');
+
+  // If already rendered inside an Online or Private Room context, render directly
+  if (props.multiplayer) {
+    return <CrossMathCore {...props} />;
+  }
+
+  // Standalone LAN Race Mode
+  if (lanOpen) {
+    const rRoom = lan.raceRoom;
+    const isPlayingRace = rRoom && (rRoom.status === 'active' || rRoom.status === 'finished');
+    if (isPlayingRace && rRoom) {
+      const me = rRoom.players.find((p) => p.playerId === ownerId);
+      const opponent = rRoom.players.find((p) => p.playerId !== ownerId);
+      const lanMpContext: MultiplayerContextProps = {
+        roomCode: rRoom.code,
+        playerRole: me?.role ?? 'guest',
+        playerId: ownerId,
+        isHost: lan.isHost,
+        opponentName: opponent?.name ?? 'LAN Rivals',
+        players: rRoom.players,
+        roomStatus: rRoom.status,
+        sendAction: lan.sendAction,
+        latestServerState: rRoom.state as unknown as Record<string, unknown>,
+        connected: lan.connected,
+        onRematchRequest: lan.playAgain,
+      };
+      return (
+        <div className="w-full max-w-[760px] space-y-4">
+          <div className="nb-border-2 bg-[#FFE14D] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs font-bold">
+            <span>
+              LAN RACE · ROOM {rRoom.code} · {rRoom.players.length} PLAYERS
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                lan.leaveRoom();
+                setLanOpen(false);
+              }}
+              className="nb-btn bg-white px-2.5 py-1 text-[11px] font-bold"
+            >
+              Exit LAN Race
+            </button>
+          </div>
+          <CrossMathCore
+            {...props}
+            multiplayer={lanMpContext}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div className="w-full max-w-[760px]">
+        <LanLobbyPanel
+          lan={lan}
+          myPlayerId={ownerId}
+          fixedGameId="cross-math"
+          onBack={() => {
+            lan.leaveRoom();
+            setLanOpen(false);
+          }}
+        />
+      </div>
+    );
+  }
+
+  return <CrossMathCore {...props} onOpenLan={() => setLanOpen(true)} />;
 };

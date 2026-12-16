@@ -87,7 +87,23 @@ export const useArcadeStore = create<ArcadeStoreState>((set, get) => ({
 
       await get().refreshLocalState();
     } catch {
-      // Fallback safely if IndexedDB is blocked or unavailable
+      const fallbackSuffix = Math.floor(1000 + Math.random() * 9000);
+      set({
+        guestProfile: {
+          id: 'guest-active',
+          guestId: `guest_${fallbackSuffix}`,
+          displayName: `Player_${fallbackSuffix}`,
+          avatarColor: '#FFE14D',
+          xp: 0,
+          level: 1,
+          gameId: 'global',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          schemaVersion: 1,
+          syncStatus: 'local_only',
+        },
+        username: `Player_${fallbackSuffix}`,
+      });
     }
 
     await get().refreshConnectivity();

@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { KeyRound, RefreshCw, Swords, Trophy, Users } from 'lucide-react';
+import { KeyRound, RefreshCw, Swords, Trophy, Users, Wifi } from 'lucide-react';
 import { OfflineGate } from '../components/OfflineGate';
 import { GAME_CATALOG } from '../games/catalog';
 import { GameArtwork } from '../components/GameArtwork';
 import { isRaceGame, type MultiplayerGameId } from '../multiplayer/roomEngine';
-import { subscribeOpenLobbiesRtdb, type PublicRoomSummary } from '../multiplayer/rtdbService';
+import { subscribeOpenLobbiesMp } from '../multiplayer/multiplayerService';
+import type { PublicRoomSummary } from '../multiplayer/rtdbService';
 
 export const MultiplayerPage: React.FC = () => {
-  const mpGames = GAME_CATALOG.filter((g) => g.multiplayerSupported);
+  const mpGames = GAME_CATALOG.filter((g) => g.multiplayerSupported && g.slug !== 'uno-no-mercy');
+  const unoGame = GAME_CATALOG.find((g) => g.slug === 'uno-no-mercy');
   const duelGames = mpGames.filter((g) => !isRaceGame(g.slug as MultiplayerGameId));
   const raceGames = mpGames.filter((g) => isRaceGame(g.slug as MultiplayerGameId));
   const [rooms, setRooms] = useState<PublicRoomSummary[]>([]);
@@ -19,7 +21,7 @@ export const MultiplayerPage: React.FC = () => {
   useEffect(() => {
     setLoading(true);
     setLobbyError(null);
-    const unsubscribe = subscribeOpenLobbiesRtdb(
+    const unsubscribe = subscribeOpenLobbiesMp(
       (list) => {
         setRooms(list);
         setLoading(false);
@@ -34,13 +36,61 @@ export const MultiplayerPage: React.FC = () => {
   }, [subKey]);
 
   return (
-    <OfflineGate featureName="Online Multiplayer" mode="realtime">
+    <div className="space-y-8">
+      {/* Always-available Local Wi-Fi / Hotspot LAN Section */}
+      <section className="nb-card bg-[#B7F7A8] p-6 sm:p-7 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="inline-flex items-center gap-1.5 bg-[#171717] text-[#FFE14D] px-2.5 py-0.5 font-mono text-[11px] font-bold mb-2">
+              <Wifi className="w-3.5 h-3.5" /> ZERO INTERNET NEEDED · HOTSPOT P2P OR WI-FI
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl text-[#171717]">
+              Local Wi-Fi / Hotspot Multiplayer (LAN)
+            </h2>
+            <p className="text-xs sm:text-sm text-[#171717]/90 mt-1 max-w-2xl">
+              Connect nearby friends over mobile hotspot QR pairing or same Wi-Fi network without internet access.
+            </p>
+          </div>
+          <Link
+            to="/room?mode=lan"
+            className="nb-btn bg-[#171717] text-[#FFE14D] px-5 py-2.5 text-xs font-black flex items-center gap-2 whitespace-nowrap"
+          >
+            <Wifi className="w-4 h-4" /> Open All LAN Rooms
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <Link
+            to="/play/uno-no-mercy?tab=lan"
+            className="nb-btn bg-white hover:bg-[#FFE14D] p-4 text-left space-y-1"
+          >
+            <div className="font-display font-black text-base">UNO No Mercy (LAN)</div>
+            <div className="font-mono text-[11px] text-neutral-600">2–10 Players · Hotspot / Wi-Fi</div>
+          </Link>
+          <Link
+            to="/room?mode=lan&game=cross-math"
+            className="nb-btn bg-white hover:bg-[#FFE14D] p-4 text-left space-y-1"
+          >
+            <div className="font-display font-black text-base">Cross Math Race (LAN)</div>
+            <div className="font-mono text-[11px] text-neutral-600">Up to 14 Players · Shared Board</div>
+          </Link>
+          <Link
+            to="/room?mode=lan&game=sliding-puzzle"
+            className="nb-btn bg-white hover:bg-[#FFE14D] p-4 text-left space-y-1"
+          >
+            <div className="font-display font-black text-base">15 Sliding Puzzle (LAN)</div>
+            <div className="font-mono text-[11px] text-neutral-600">Up to 14 Players · Speed Race</div>
+          </Link>
+        </div>
+      </section>
+
+      <OfflineGate featureName="Online Multiplayer" mode="realtime">
       <div className="space-y-8">
         <div className="nb-card bg-[#6685FF] text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
             <h1 className="font-display text-3xl sm:text-4xl">Multiplayer Arena</h1>
             <p className="mt-2 text-sm text-white/90 max-w-2xl">
-              Live Firebase Realtime Database rooms for 1v1 duels and private up-to-14 player speed races.
+              Live cloud-synced rooms for 1v1 duels and private up-to-14 player speed races.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -131,6 +181,49 @@ export const MultiplayerPage: React.FC = () => {
           </div>
         </section>
 
+        {unoGame && (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-2xl flex items-center gap-2">
+                <KeyRound className="w-6 h-6" /> UNO No Mercy — Private Card Table (2–10 Players)
+              </h2>
+              <span className="font-mono text-xs font-bold bg-[#FF4545] text-white nb-border-2 px-3 py-1">
+                PRIVATE INVITE CODE ONLY · ZERO MATCHMAKING
+              </span>
+            </div>
+            <div className="nb-card overflow-hidden flex flex-col sm:flex-row bg-white">
+              <div className="sm:w-64 aspect-[4/3] sm:aspect-auto border-b-[3px] sm:border-b-0 sm:border-r-[3px] border-[#171717] shrink-0">
+                <GameArtwork game={unoGame} />
+              </div>
+              <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                <div>
+                  <h3 className="font-display text-2xl">{unoGame.title}</h3>
+                  <p className="text-xs font-mono text-neutral-600 mt-1">
+                    Server-Authoritative Private Rooms · 2–10 Players · Official &amp; Custom Challenge Rules
+                  </p>
+                  <p className="text-xs text-neutral-700 mt-2">
+                    Host a password-optional private room, share the 6-character code or invite link, customize turn timers, and battle with full Draw stacking and 25-card Mercy elimination.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    to="/play/uno-no-mercy?tab=online"
+                    className="nb-btn bg-[#FFE600] px-5 py-2.5 text-xs font-black flex items-center gap-1.5"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" /> Open UNO Private Lobby
+                  </Link>
+                  <Link
+                    to="/play/uno-no-mercy"
+                    className="nb-btn bg-white px-4 py-2.5 text-xs font-bold"
+                  >
+                    Play Offline vs AI
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
         <section className="nb-card p-6 bg-white space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-xl flex items-center gap-2">
@@ -170,6 +263,7 @@ export const MultiplayerPage: React.FC = () => {
           )}
         </section>
       </div>
-    </OfflineGate>
+      </OfflineGate>
+    </div>
   );
 };

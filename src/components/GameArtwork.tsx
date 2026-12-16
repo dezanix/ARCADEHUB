@@ -191,6 +191,26 @@ const BespokeSvgArt: React.FC<{ artKey: string; accent: string }> = ({ artKey, a
           <text x="199" y="212" textAnchor="middle" fontWeight="900" fontSize="26" fill="#FFFFFF">2</text>
         </svg>
       );
+    case 'uno-no-mercy':
+      return (
+        <svg viewBox="0 0 400 300" className="w-full h-full" aria-hidden="true">
+          <rect width="400" height="300" fill="#FF4545" />
+          <rect x="20" y="20" width="360" height="260" fill="none" stroke="#151515" strokeWidth="6" />
+          <rect x="65" y="70" width="110" height="165" transform="rotate(-12 120 152)" fill="#4169FF" stroke="#151515" strokeWidth="6" />
+          <text x="90" y="135" transform="rotate(-12 120 152)" fontWeight="900" fontSize="30" fill="#FFFFFF">+4</text>
+          <rect x="145" y="55" width="116" height="175" fill="#151515" stroke="#FFFFFF" strokeWidth="6" />
+          <rect x="160" y="75" width="86" height="54" fill="#FFE600" stroke="#151515" strokeWidth="4" />
+          <text x="203" y="112" textAnchor="middle" fontWeight="900" fontSize="28" fill="#151515">+10</text>
+          <rect x="163" y="142" width="38" height="32" fill="#FF4545" stroke="#FFFFFF" strokeWidth="3" />
+          <rect x="205" y="142" width="38" height="32" fill="#70E000" stroke="#FFFFFF" strokeWidth="3" />
+          <rect x="163" y="178" width="38" height="32" fill="#FFE600" stroke="#FFFFFF" strokeWidth="3" />
+          <rect x="205" y="178" width="38" height="32" fill="#4169FF" stroke="#FFFFFF" strokeWidth="3" />
+          <rect x="235" y="76" width="106" height="158" transform="rotate(14 288 155)" fill="#FFE600" stroke="#151515" strokeWidth="6" />
+          <text x="288" y="165" transform="rotate(14 288 155)" textAnchor="middle" fontWeight="900" fontSize="42" fill="#151515">7</text>
+          <rect x="85" y="226" width="230" height="40" fill="#151515" stroke="#FFFFFF" strokeWidth="4" />
+          <text x="200" y="253" textAnchor="middle" fontWeight="900" fontSize="22" fill="#FFE600">UNO NO MERCY</text>
+        </svg>
+      );
     case 'sudoku-master':
     default:
       return (

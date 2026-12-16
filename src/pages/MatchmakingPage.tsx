@@ -2,10 +2,13 @@ import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { KeyRound, Loader2, Swords } from 'lucide-react';
 import { OfflineGate } from '../components/OfflineGate';
+import { VoiceChatBar } from '../components/VoiceChatBar';
 import { getGameBySlug } from '../games/catalog';
 import { resolveGameComponent } from '../games/registry';
 import { useMultiplayerRoom } from '../multiplayer/useMultiplayerRoom';
+import { useStandaloneRoomVoice } from '../multiplayer/useVoiceChat';
 import { isRaceGame, MATCHMAKING_GAME_IDS, type MultiplayerGameId } from '../multiplayer/roomEngine';
+import { ensureGameAutoCached } from '../offline/downloadManager';
 import { useArcadeStore } from '../store/useArcadeStore';
 
 const MATCHMAKING_CARDS: { id: MultiplayerGameId; label: string }[] = [
@@ -27,9 +30,26 @@ export const MatchmakingPage: React.FC = () => {
 
   const ownerId = useArcadeStore((s) => s.getOwnerId());
   const username = useArcadeStore((s) => s.username);
-  const { room, connected, error, connectToRoom, sendAction, requestRematch, disconnect } = useMultiplayerRoom();
+  const profileReady = useArcadeStore((s) => s.guestProfile !== null || s.user !== null);
+  const isBrowserOnline = useArcadeStore((s) => s.isBrowserOnline);
+  const refreshLocalState = useArcadeStore((s) => s.refreshLocalState);
+  const { room, connected, connecting, error, connectToRoom, sendAction, requestRematch, disconnect } = useMultiplayerRoom();
+  const voice = useStandaloneRoomVoice({
+    roomCode: room?.code ?? null,
+    playerId: ownerId,
+    playerName: username || 'Player',
+  });
+
+  React.useEffect(() => {
+    if (room?.gameId && isBrowserOnline) {
+      void ensureGameAutoCached(room.gameId).then((cached) => {
+        if (cached) void refreshLocalState();
+      });
+    }
+  }, [room?.gameId, isBrowserOnline, refreshLocalState]);
 
   const startQueue = () => {
+    if (connecting || !profileReady) return;
     connectToRoom({
       action: 'matchmake',
       gameId: selectedGame,
@@ -97,9 +117,11 @@ export const MatchmakingPage: React.FC = () => {
 
             <button
               onClick={startQueue}
-              className="nb-btn bg-[#6685FF] text-white w-full py-3 font-bold flex items-center justify-center gap-2"
+              disabled={connecting || !profileReady}
+              className="nb-btn bg-[#6685FF] text-white w-full py-3 font-bold flex items-center justify-center gap-2 disabled:opacity-60"
             >
-              <Swords className="w-5 h-5" /> Find Opponent Now
+              {connecting ? <Loader2 className="w-5 h-5 animate-spin" /> : <Swords className="w-5 h-5" />}
+              {connecting ? 'Searching Matchmaking...' : 'Find Opponent Now'}
             </button>
           </div>
         ) : room.status === 'waiting' || room.status === 'countdown' ? (
@@ -113,12 +135,48 @@ export const MatchmakingPage: React.FC = () => {
             <p className="font-mono text-xs">
               Share room code <strong>{room.code}</strong> or wait for another queued player.
             </p>
+            <VoiceChatBar
+              compact
+              joined={voice.joined}
+              joining={voice.joining}
+              micMuted={voice.micMuted}
+              deafened={voice.deafened}
+              isSpeaking={voice.isSpeaking}
+              error={voice.error}
+              voicePeers={voice.voicePeers}
+              remoteStreams={voice.remoteStreams}
+              myPlayerId={ownerId}
+              onJoin={voice.joinVoice}
+              onLeave={voice.leaveVoice}
+              onToggleMute={voice.toggleMicMute}
+              onToggleDeafen={voice.toggleDeafen}
+              onClearError={voice.clearError}
+            />
           </div>
         ) : gameMeta && GameComponent && me ? (
           <div className="nb-card p-4 sm:p-8 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-6 border-b-2 border-[#171717] font-mono text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b-2 border-[#171717] font-mono text-xs">
               <span>ROOM: <strong>{room.code}</strong></span>
               <span>OPPONENT: <strong>{opponent?.name ?? 'Waiting'}</strong> ({opponent?.connected ? 'Connected' : 'Disconnected'})</span>
+            </div>
+            <div className="mb-4">
+              <VoiceChatBar
+                compact
+                joined={voice.joined}
+                joining={voice.joining}
+                micMuted={voice.micMuted}
+                deafened={voice.deafened}
+                isSpeaking={voice.isSpeaking}
+                error={voice.error}
+                voicePeers={voice.voicePeers}
+                remoteStreams={voice.remoteStreams}
+                myPlayerId={ownerId}
+                onJoin={voice.joinVoice}
+                onLeave={voice.leaveVoice}
+                onToggleMute={voice.toggleMicMute}
+                onToggleDeafen={voice.toggleDeafen}
+                onClearError={voice.clearError}
+              />
             </div>
             <GameComponent
               metadata={gameMeta}

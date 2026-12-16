@@ -130,8 +130,10 @@ export async function createRtdbRoom(params: {
   playerId: string;
   playerName: string;
 }): Promise<GameRoom> {
+  await ensureRtdbReadyOrThrow();
   const forcePrivate = isRaceGame(params.gameId);
   const cleanOptions: RoomOptions = params.options ?? {};
+  const playerName = params.playerName.trim().slice(0, 32) || 'Player';
 
   for (let attempt = 0; attempt < 6; attempt++) {
     const code = generateRoomCode();
@@ -150,7 +152,7 @@ export async function createRtdbRoom(params: {
       players: [
         {
           playerId: params.playerId,
-          name: params.playerName,
+          name: playerName,
           role: 'host',
           ready: forcePrivate,
           connected: true,
@@ -184,13 +186,15 @@ export async function joinRtdbRoom(params: {
 }): Promise<GameRoom> {
   const code = params.code.trim().toUpperCase();
   if (!code) throw new Error('Enter a valid room code.');
+  await ensureRtdbReadyOrThrow();
+  const playerName = params.playerName.trim().slice(0, 32) || 'Player';
 
   const res = await transactExistingRoom(code, (room) => {
     const existing = room.players.find((p) => p.playerId === params.playerId);
     if (existing) {
       existing.connected = true;
       existing.disconnectedAt = undefined;
-      existing.name = params.playerName;
+      existing.name = playerName;
       return { ok: true };
     }
     if (room.status !== 'waiting') {
@@ -201,7 +205,7 @@ export async function joinRtdbRoom(params: {
     }
     room.players.push({
       playerId: params.playerId,
-      name: params.playerName,
+      name: playerName,
       role: 'guest',
       ready: isRaceGame(room.gameId),
       connected: true,
@@ -225,6 +229,8 @@ export async function matchmakeRtdb(params: {
   if (!supportsMatchmaking(params.gameId)) {
     throw new Error('Quick Matchmaking is not available for this game. Use a Private Room instead.');
   }
+  await ensureRtdbReadyOrThrow();
+  const playerName = params.playerName.trim().slice(0, 32) || 'Player';
 
   const queueRootRef = ref(rtdb, `matchmaking/${params.gameId}`);
   const queueSnap = await get(queueRootRef);
@@ -261,7 +267,7 @@ export async function matchmakeRtdb(params: {
         }
         room.players.push({
           playerId: params.playerId,
-          name: params.playerName,
+          name: playerName,
           role: 'guest',
           ready: true,
           connected: true,
@@ -303,7 +309,7 @@ export async function matchmakeRtdb(params: {
       players: [
         {
           playerId: params.playerId,
-          name: params.playerName,
+          name: playerName,
           role: 'host',
           ready: true,
           connected: true,
@@ -326,7 +332,7 @@ export async function matchmakeRtdb(params: {
       await set(ref(rtdb, queuePath), {
         code,
         hostId: params.playerId,
-        hostName: params.playerName,
+        hostName: playerName,
         createdAt: Date.now(),
       });
       return {

@@ -143,7 +143,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
               <Settings className="w-4 h-4" />
             </Link>
             <Link
-              to="/play/snake-rush"
+              to="/play/uno-no-mercy"
               className="nb-btn bg-[#171717] text-white px-3.5 md:px-3 lg:px-4 min-h-[44px] md:min-h-0 py-2 text-xs lg:text-sm font-bold whitespace-nowrap shrink-0 inline-flex items-center justify-center"
             >
               Play Now

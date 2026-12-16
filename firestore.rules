@@ -98,6 +98,44 @@ service cloud.firestore {
         data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isSupportedMultiplayerGame(gameId) {
+      return gameId in ['pixel-pong', 'tic-tac-toe', 'chess-arena', 'memory-match', 'dots-and-boxes', 'cross-math', 'sliding-puzzle'];
+    }
+
+    function isValidMultiplayerRoom(data, roomCode) {
+      return data.keys().hasAll(['code', 'gameId', 'isPrivate', 'maxPlayers', 'status', 'countdown', 'players', 'rematchVotes', 'state', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['code', 'gameId', 'isPrivate', 'maxPlayers', 'options', 'status', 'countdown', 'players', 'winnerRole', 'rematchVotes', 'state', 'paddles', 'createdAt', 'updatedAt']) &&
+        data.code == roomCode &&
+        isSupportedMultiplayerGame(data.gameId) &&
+        data.isPrivate is bool &&
+        data.maxPlayers is number && data.maxPlayers >= 2 && data.maxPlayers <= 14 &&
+        data.status in ['waiting', 'countdown', 'active', 'finished'] &&
+        data.countdown is number && data.countdown >= 0 && data.countdown <= 10 &&
+        data.players is map && data.players.size() >= 1 && data.players.size() <= 14 &&
+        data.rematchVotes is list && data.rematchVotes.size() <= 14 &&
+        data.state is map &&
+        data.createdAt is number &&
+        data.updatedAt is number &&
+        (!('options' in data) || data.options is map) &&
+        (!('paddles' in data) || data.paddles is map) &&
+        (!('winnerRole' in data) || data.winnerRole == null || data.winnerRole in ['host', 'guest', 'draw']);
+    }
+
+    function isValidMatchTicket(data, ticketId) {
+      return data.keys().hasAll(['id', 'code', 'gameId', 'hostId', 'hostName', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'code', 'gameId', 'hostId', 'hostName', 'createdAt']) &&
+        data.id == ticketId &&
+        isValidRoomCode(data.code) &&
+        data.gameId in ['pixel-pong', 'tic-tac-toe', 'chess-arena', 'memory-match', 'dots-and-boxes'] &&
+        data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128 &&
+        data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 32 &&
+        data.createdAt is number;
+    }
+
     // Public Player Profiles (no PII email here)
     match /users/{userId} {
       allow get: if isValidId(userId) && isSignedIn();
@@ -154,6 +192,27 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
       allow delete: if isValidId(friendshipId) && isVerifiedUser() &&
         (existing().requesterId == request.auth.uid || existing().recipientId == request.auth.uid);
+    }
+
+    // Ephemeral Real-Time Multiplayer Rooms (supports guest & signed-in players; private rooms never listable)
+    match /rooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode);
+      allow list: if resource.data.isPrivate == false && resource.data.status == 'waiting';
+      allow create: if isValidRoomCode(roomCode) && isValidMultiplayerRoom(incoming(), roomCode);
+      allow update: if isValidRoomCode(roomCode) && isValidMultiplayerRoom(incoming(), roomCode) &&
+        incoming().code == existing().code &&
+        incoming().gameId == existing().gameId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().maxPlayers == existing().maxPlayers;
+      allow delete: if isValidRoomCode(roomCode) && existing().status == 'waiting';
+    }
+
+    // Quick Matchmaking Tickets (1v1 public rooms only)
+    match /matchmaking_tickets/{ticketId} {
+      allow get: if isValidId(ticketId);
+      allow list: if resource.data.gameId in ['pixel-pong', 'tic-tac-toe', 'chess-arena', 'memory-match', 'dots-and-boxes'];
+      allow create, update: if isValidId(ticketId) && isValidMatchTicket(incoming(), ticketId);
+      allow delete: if isValidId(ticketId);
     }
   }
 }

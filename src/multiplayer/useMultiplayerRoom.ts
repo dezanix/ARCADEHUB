@@ -9,29 +9,31 @@ import {
   type RoomOptions,
 } from './roomEngine';
 import {
-  advanceRtdbCountdown,
-  bindRtdbPlayerPresence,
-  createRtdbRoom,
-  forfeitDisconnectedRacePlayersRtdb,
-  formatRtdbError,
-  joinRtdbRoom,
-  leaveRtdbRoom,
-  matchmakeRtdb,
-  requestRtdbRematch,
-  resolveRtdbMemoryMismatch,
-  startRtdbMatch,
-  submitRtdbAction,
-  subscribeRtdbConnection,
-  subscribeRtdbRoom,
-  syncRtdbPongState,
-  toggleRtdbReady,
-  updateRtdbRoomOptions,
-  writeRtdbPongPaddle,
-} from './rtdbService';
+  advanceMpCountdown,
+  bindMpPlayerPresence,
+  createMpRoom,
+  forfeitDisconnectedRacePlayersMp,
+  formatMpError,
+  joinMpRoom,
+  leaveMpRoom,
+  matchmakeMp,
+  requestMpRematch,
+  resolveMpMemoryMismatch,
+  startMpMatch,
+  submitMpAction,
+  subscribeMpConnection,
+  subscribeMpRoom,
+  syncMpPongState,
+  toggleMpReady,
+  updateMpRoomOptions,
+  writeMpPongPaddle,
+  type MultiplayerBackend,
+} from './multiplayerService';
 
 export interface UseMultiplayerRoomReturn {
   room: GameRoom | null;
   connected: boolean;
+  connecting: boolean;
   error: string | null;
   connectToRoom: (params: {
     action: 'create_room' | 'join_room' | 'matchmake';
@@ -57,9 +59,11 @@ const clampPaddleY = (y: number) => Math.max(0, Math.min(PONG_H - PADDLE_H, y));
 export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
   const [room, setRoom] = useState<GameRoom | null>(null);
   const [connected, setConnected] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const sessionTokenRef = useRef(0);
+  const activeBackendRef = useRef<MultiplayerBackend>('firestore');
   const activeCodeRef = useRef<string | null>(null);
   const activePlayerIdRef = useRef<string | null>(null);
   const queuePathRef = useRef<string | null>(null);
@@ -95,6 +99,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
 
   const disconnect = useCallback(() => {
     sessionTokenRef.current += 1;
+    const prevBackend = activeBackendRef.current;
     const prevCode = activeCodeRef.current;
     const prevPlayerId = activePlayerIdRef.current;
     const prevQueuePath = queuePathRef.current;
@@ -107,11 +112,12 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
     hostPongStateRef.current = null;
 
     setConnected(false);
+    setConnecting(false);
     setRoom(null);
 
     void clearTimersAndListeners().then(() => {
       if (prevCode && prevPlayerId) {
-        return leaveRtdbRoom(prevCode, prevPlayerId, prevQueuePath);
+        return leaveMpRoom(prevBackend, prevCode, prevPlayerId, prevQueuePath);
       }
       return undefined;
     });
@@ -130,6 +136,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
       const token = sessionTokenRef.current + 1;
       sessionTokenRef.current = token;
 
+      const prevBackend = activeBackendRef.current;
       const prevCode = activeCodeRef.current;
       const prevPlayerId = activePlayerIdRef.current;
       const prevQueuePath = queuePathRef.current;
@@ -142,28 +149,32 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
       hostPongStateRef.current = null;
       setRoom(null);
       setError(null);
+      setConnecting(true);
 
       void (async () => {
         await clearTimersAndListeners();
         if (prevCode && prevPlayerId) {
-          await leaveRtdbRoom(prevCode, prevPlayerId, prevQueuePath);
+          await leaveMpRoom(prevBackend, prevCode, prevPlayerId, prevQueuePath);
         }
         if (sessionTokenRef.current !== token) return;
 
+        let chosenBackend: MultiplayerBackend | null = null;
         try {
           let joinedRoom: GameRoom;
           let queuePath: string | null = null;
 
           if (params.action === 'create_room') {
-            joinedRoom = await createRtdbRoom({
+            const res = await createMpRoom({
               gameId: params.gameId ?? 'tic-tac-toe',
               isPrivate: Boolean(params.isPrivate),
               options: params.options,
               playerId: params.playerId,
               playerName: params.playerName,
             });
+            joinedRoom = res.room;
+            chosenBackend = res.backend;
           } else if (params.action === 'matchmake') {
-            const res = await matchmakeRtdb({
+            const res = await matchmakeMp({
               gameId: params.gameId ?? 'tic-tac-toe',
               options: params.options,
               playerId: params.playerId,
@@ -171,39 +182,46 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
             });
             joinedRoom = res.room;
             queuePath = res.queuePath;
+            chosenBackend = res.backend;
           } else {
-            joinedRoom = await joinRtdbRoom({
+            const res = await joinMpRoom({
               code: params.code ?? '',
               playerId: params.playerId,
               playerName: params.playerName,
             });
+            joinedRoom = res.room;
+            chosenBackend = res.backend;
           }
 
           if (sessionTokenRef.current !== token) {
-            await leaveRtdbRoom(joinedRoom.code, params.playerId, queuePath);
+            await leaveMpRoom(chosenBackend, joinedRoom.code, params.playerId, queuePath);
             return;
           }
 
+          activeBackendRef.current = chosenBackend;
           activeCodeRef.current = joinedRoom.code;
           activePlayerIdRef.current = params.playerId;
           queuePathRef.current = queuePath;
           latestRoomRef.current = joinedRoom;
+          setConnecting(false);
           setConnected(true);
           setRoom(joinedRoom);
 
-          unsubConnRef.current = subscribeRtdbConnection((isConn) => {
+          unsubConnRef.current = subscribeMpConnection(chosenBackend, (isConn) => {
             if (sessionTokenRef.current === token) {
               setConnected(isConn);
             }
           });
 
-          unbindPresenceRef.current = bindRtdbPlayerPresence(
+          unbindPresenceRef.current = bindMpPlayerPresence(
+            chosenBackend,
             joinedRoom.code,
             params.playerId,
             queuePath,
           );
 
-          unsubRoomRef.current = subscribeRtdbRoom(
+          unsubRoomRef.current = subscribeMpRoom(
+            chosenBackend,
             joinedRoom.code,
             (nextRoom) => {
               if (sessionTokenRef.current !== token) return;
@@ -249,7 +267,8 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
           );
         } catch (err) {
           if (sessionTokenRef.current === token) {
-            setError(formatRtdbError(err));
+            setError(formatMpError(err, chosenBackend));
+            setConnecting(false);
             setConnected(false);
           }
         }
@@ -267,12 +286,12 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
   useEffect(() => {
     if (!roomCode || roomStatus !== 'countdown' || myRole !== 'host') return;
     const timer = window.setInterval(() => {
-      void advanceRtdbCountdown(roomCode);
+      void advanceMpCountdown(activeBackendRef.current, roomCode);
     }, 800);
     return () => window.clearInterval(timer);
   }, [roomCode, roomStatus, myRole]);
 
-  // Host Pixel Pong physics loop + throttled RTDB sync
+  // Host Pixel Pong physics loop + throttled sync
   useEffect(() => {
     if (!roomCode || roomGameId !== 'pixel-pong' || roomStatus !== 'active' || myRole !== 'host') {
       return;
@@ -299,6 +318,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
     let lastSyncAt = 0;
     let lastP1Score = hostPongStateRef.current.p1Score;
     let lastP2Score = hostPongStateRef.current.p2Score;
+    const syncIntervalMs = activeBackendRef.current === 'rtdb' ? 55 : 95;
 
     const tick = window.setInterval(() => {
       const currentRoom = latestRoomRef.current;
@@ -329,11 +349,12 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
         snapshotState.p1Score !== lastP1Score || snapshotState.p2Score !== lastP2Score;
       const matchFinished = simRoom.status === 'finished';
 
-      if (matchFinished || scoreChanged || now - lastSyncAt >= 55) {
+      if (matchFinished || scoreChanged || now - lastSyncAt >= syncIntervalMs) {
         lastSyncAt = now;
         lastP1Score = snapshotState.p1Score;
         lastP2Score = snapshotState.p2Score;
-        void syncRtdbPongState(
+        void syncMpPongState(
+          activeBackendRef.current,
           roomCode,
           snapshotState,
           matchFinished && (simRoom.winnerRole === 'host' || simRoom.winnerRole === 'guest')
@@ -352,7 +373,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
   useEffect(() => {
     if (!roomCode || roomGameId !== 'memory-match' || !memoryLocked || myRole !== 'host') return;
     const t = window.setTimeout(() => {
-      void resolveRtdbMemoryMismatch(roomCode);
+      void resolveMpMemoryMismatch(activeBackendRef.current, roomCode);
     }, 1350);
     return () => window.clearTimeout(t);
   }, [roomCode, roomGameId, memoryLocked, myRole]);
@@ -363,7 +384,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
       return;
     }
     const t = window.setInterval(() => {
-      void forfeitDisconnectedRacePlayersRtdb(roomCode);
+      void forfeitDisconnectedRacePlayersMp(activeBackendRef.current, roomCode);
     }, 5000);
     return () => window.clearInterval(t);
   }, [roomCode, roomGameId, roomStatus, myRole]);
@@ -372,6 +393,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
     const code = activeCodeRef.current;
     const playerId = activePlayerIdRef.current;
     const curRoom = latestRoomRef.current;
+    const backend = activeBackendRef.current;
     if (!code || !playerId || !curRoom) return;
 
     if (payload.type === 'pong_move' || payload.type === 'pong_set_y') {
@@ -396,14 +418,15 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
       }
 
       const now = Date.now();
-      if (now - lastPaddleWriteAtRef.current >= 36) {
+      const throttleMs = backend === 'rtdb' ? 36 : 80;
+      if (now - lastPaddleWriteAtRef.current >= throttleMs) {
         lastPaddleWriteAtRef.current = now;
-        void writeRtdbPongPaddle(code, me.role, nextY);
+        void writeMpPongPaddle(backend, code, me.role, nextY);
       }
       return;
     }
 
-    void submitRtdbAction(code, playerId, payload).then((res) => {
+    void submitMpAction(backend, code, playerId, payload).then((res) => {
       if (!res.ok && res.error) {
         setError(res.error);
         return;
@@ -415,7 +438,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
         }
         mismatchTimerRef.current = window.setTimeout(() => {
           mismatchTimerRef.current = null;
-          void resolveRtdbMemoryMismatch(code);
+          void resolveMpMemoryMismatch(backend, code);
         }, 850);
       }
     });
@@ -425,14 +448,14 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
     const code = activeCodeRef.current;
     const playerId = activePlayerIdRef.current;
     if (!code || !playerId) return;
-    void toggleRtdbReady(code, playerId);
+    void toggleMpReady(activeBackendRef.current, code, playerId);
   }, []);
 
   const startMatch = useCallback(() => {
     const code = activeCodeRef.current;
     const playerId = activePlayerIdRef.current;
     if (!code || !playerId) return;
-    void startRtdbMatch(code, playerId).then((res) => {
+    void startMpMatch(activeBackendRef.current, code, playerId).then((res) => {
       if (!res.ok && res.error) setError(res.error);
     });
   }, []);
@@ -441,27 +464,28 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
     const code = activeCodeRef.current;
     const playerId = activePlayerIdRef.current;
     if (!code || !playerId) return;
-    void updateRtdbRoomOptions(code, playerId, options);
+    void updateMpRoomOptions(activeBackendRef.current, code, playerId, options);
   }, []);
 
   const requestRematch = useCallback(() => {
     const code = activeCodeRef.current;
     const playerId = activePlayerIdRef.current;
     if (!code || !playerId) return;
-    void requestRtdbRematch(code, playerId).then((res) => {
+    void requestMpRematch(activeBackendRef.current, code, playerId).then((res) => {
       if (!res.ok && res.error) setError(res.error);
     });
   }, []);
 
   useEffect(() => {
     return () => {
+      const backend = activeBackendRef.current;
       const code = activeCodeRef.current;
       const playerId = activePlayerIdRef.current;
       const queuePath = queuePathRef.current;
       sessionTokenRef.current += 1;
       void clearTimersAndListeners().then(() => {
         if (code && playerId) {
-          return leaveRtdbRoom(code, playerId, queuePath);
+          return leaveMpRoom(backend, code, playerId, queuePath);
         }
         return undefined;
       });
@@ -471,6 +495,7 @@ export function useMultiplayerRoom(): UseMultiplayerRoomReturn {
   return {
     room,
     connected,
+    connecting,
     error,
     connectToRoom,
     toggleReady,

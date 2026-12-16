@@ -18,6 +18,7 @@ import { AimTrainerGame } from './AimTrainerGame';
 import { ReactionTimeGame } from './ReactionTimeGame';
 import { DotsAndBoxesGame } from './DotsAndBoxesGame';
 import { CrossMathGame } from './CrossMathGame';
+import { UnoNoMercyGame } from './UnoNoMercyGame';
 
 export const GAME_COMPONENTS: Record<string, React.FC<GameComponentProps>> = {
   'snake-rush': SnakeRushGame,
@@ -38,6 +39,7 @@ export const GAME_COMPONENTS: Record<string, React.FC<GameComponentProps>> = {
   'reaction-time': ReactionTimeGame,
   'dots-and-boxes': DotsAndBoxesGame,
   'cross-math': CrossMathGame,
+  'uno-no-mercy': UnoNoMercyGame,
 };
 
 export function resolveGameComponent(slug: string): React.FC<GameComponentProps> | null {

@@ -32,28 +32,54 @@ export const googleAuthProvider = new GoogleAuthProvider();
 export const signInWithGoogle = () => signInWithPopup(auth, googleAuthProvider);
 export const logOut = () => signOut(auth);
 
+let cachedRtdbProbe: {
+  result: { ok: boolean; reason?: 'not-provisioned' | 'permission-denied' | 'offline' };
+  expiresAt: number;
+} | null = null;
+let inflightRtdbProbe: Promise<{ ok: boolean; reason?: 'not-provisioned' | 'permission-denied' | 'offline' }> | null = null;
+
 export async function checkRtdbAvailability(): Promise<{ ok: boolean; reason?: 'not-provisioned' | 'permission-denied' | 'offline' }> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { ok: false, reason: 'offline' };
   }
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(`${rtdbDatabaseUrl}/rooms.json?shallow=true`, {
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (res.status === 404) {
-      return { ok: false, reason: 'not-provisioned' };
-    }
-    if (res.status === 401 || res.status === 403) {
-      return { ok: false, reason: 'permission-denied' };
-    }
-    return { ok: res.ok };
-  } catch {
-    return { ok: false, reason: 'offline' };
+  const now = Date.now();
+  if (cachedRtdbProbe && now < cachedRtdbProbe.expiresAt) {
+    return cachedRtdbProbe.result;
   }
+  if (inflightRtdbProbe) {
+    return inflightRtdbProbe;
+  }
+
+  inflightRtdbProbe = (async () => {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2200);
+      const res = await fetch(`${rtdbDatabaseUrl}/rooms.json?shallow=true`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      let result: { ok: boolean; reason?: 'not-provisioned' | 'permission-denied' | 'offline' };
+      if (res.status === 404) {
+        result = { ok: false, reason: 'not-provisioned' };
+      } else if (res.status === 401 || res.status === 403) {
+        result = { ok: false, reason: 'permission-denied' };
+      } else {
+        result = { ok: res.ok };
+      }
+      cachedRtdbProbe = {
+        result,
+        expiresAt: Date.now() + (result.reason === 'not-provisioned' ? 300_000 : 30_000),
+      };
+      return result;
+    } catch {
+      return { ok: false, reason: 'offline' };
+    } finally {
+      inflightRtdbProbe = null;
+    }
+  })();
+
+  return inflightRtdbProbe;
 }
 
 export enum OperationType {

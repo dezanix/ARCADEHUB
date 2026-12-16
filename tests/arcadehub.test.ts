@@ -23,9 +23,16 @@ import {
   pickSmartDotsMove,
 } from '../src/games/DotsAndBoxesGame';
 import {
+  HARD_MAX_VALUE,
   evaluateCrossMathBoard,
   generateCrossMathPuzzle,
 } from '../src/games/CrossMathGame';
+import {
+  compactLanSdp,
+  decodeLanSignal,
+  encodeLanSignal,
+  expandLanSdp,
+} from '../src/multiplayer/lanEngine';
 import {
   applyChessMove,
   applyDotsOnlineMove,
@@ -38,6 +45,7 @@ import {
   normalizeRoomFromRtdb,
   resolveMemoryMismatch,
   sanitizeRoomStateForClient,
+  serializeRoomForFirestore,
   serializeRoomForRtdb,
   stepPongPhysics,
   submitCrossMathSolve,
@@ -52,8 +60,8 @@ import {
 } from '../src/multiplayer/roomEngine';
 
 describe('ARCADEHUB Game Catalog & SDK Registry', () => {
-  it('contains 18 native offline-compatible games with zero external third-party iframes', () => {
-    expect(GAME_CATALOG.length).toBe(18);
+  it('contains 19 native offline-compatible games with zero external third-party iframes', () => {
+    expect(GAME_CATALOG.length).toBe(19);
     const seenSlugs = new Set<string>();
     for (const game of GAME_CATALOG) {
       expect(seenSlugs.has(game.slug)).toBe(false);
@@ -80,9 +88,26 @@ describe('ARCADEHUB Game Catalog & SDK Registry', () => {
       expect(seenSlugs.has(removed)).toBe(false);
       expect(resolveGameComponent(removed)).toBeNull();
     }
-    for (const expected of ['aim-trainer', 'reaction-time', 'dots-and-boxes', 'cross-math', 'sliding-puzzle', 'solitaire']) {
+    for (const expected of [
+      'aim-trainer',
+      'reaction-time',
+      'dots-and-boxes',
+      'cross-math',
+      'sliding-puzzle',
+      'solitaire',
+      'uno-no-mercy',
+    ]) {
       expect(seenSlugs.has(expected)).toBe(true);
     }
+
+    expect(GAME_CATALOG.slice(0, 6).map((g) => g.slug)).toEqual([
+      'uno-no-mercy',
+      'chess-arena',
+      'cross-math',
+      'dots-and-boxes',
+      'tic-tac-toe',
+      'sudoku-master',
+    ]);
   });
 
   it('defines achievements with positive XP rewards', () => {
@@ -167,6 +192,58 @@ describe('Native Dots & Boxes and Cross Math Engines', () => {
         expect(evalRes.allValid).toBe(true);
       }
     }
+  });
+
+  it('caps Hard Cross Math puzzle numbers strictly <= 150 while including 100+ problems', () => {
+    expect(HARD_MAX_VALUE).toBe(150);
+    for (let i = 0; i < 20; i++) {
+      const puzzle = generateCrossMathPuzzle('hard');
+      let highCount = 0;
+      for (const row of puzzle.grid) {
+        for (const cell of row) {
+          if (cell?.kind === 'clue') {
+            expect(cell.value).toBeGreaterThanOrEqual(1);
+            expect(cell.value).toBeLessThanOrEqual(150);
+            if (cell.value >= 100) highCount += 1;
+          } else if (cell?.kind === 'input') {
+            expect(cell.solution).toBeGreaterThanOrEqual(1);
+            expect(cell.solution).toBeLessThanOrEqual(150);
+            if (cell.solution >= 100) highCount += 1;
+          }
+        }
+      }
+      for (const tile of puzzle.bank) {
+        expect(tile.value).toBeGreaterThanOrEqual(1);
+        expect(tile.value).toBeLessThanOrEqual(150);
+      }
+      expect(highCount).toBeGreaterThanOrEqual(2);
+    }
+  });
+});
+
+describe('Local Wi-Fi / Hotspot LAN Signaling Helpers', () => {
+  it('roundtrips compact SDP and QR invite/answer tokens cleanly', () => {
+    const rawSdp = 'v=0\r\no=- 123 2 IN IP4 127.0.0.1\r\na=extmap:1 urn:test\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n';
+    const compacted = compactLanSdp(rawSdp);
+    expect(compacted).not.toContain('a=extmap:');
+    expect(expandLanSdp(compacted)).toContain('\r\n');
+
+    const offerToken = encodeLanSignal({
+      v: 1,
+      t: 'o',
+      g: 'uno-no-mercy',
+      c: 'AB12CD',
+      i: 'INV1',
+      p: 'host-1',
+      n: 'HostUser',
+      s: compacted,
+    });
+    expect(offerToken.startsWith('ARC-O:')).toBe(true);
+    const decodedOffer = decodeLanSignal(offerToken);
+    expect(decodedOffer?.t).toBe('o');
+    expect(decodedOffer?.g).toBe('uno-no-mercy');
+    expect(decodedOffer?.c).toBe('AB12CD');
+    expect(decodedOffer?.s).toBe(compacted);
   });
 });
 
@@ -516,6 +593,71 @@ describe('Server-Authoritative Multiplayer Engine', () => {
     expect(pongState.p1Y).toBe(92);
     expect(pongState.p2Y).toBe(210);
     expect(pongState.p1Score).toBe(3);
+  });
+
+  it('flattens nested arrays for Firestore multiplayer documents and restores them faithfully', () => {
+    const assertNoNestedArrays = (node: unknown, insideArray = false): void => {
+      if (Array.isArray(node)) {
+        expect(insideArray).toBe(false);
+        for (const item of node) {
+          assertNoNestedArrays(item, true);
+        }
+        return;
+      }
+      if (node && typeof node === 'object') {
+        for (const val of Object.values(node as Record<string, unknown>)) {
+          assertNoNestedArrays(val, false);
+        }
+      }
+    };
+
+    const dotsRoom: GameRoom = {
+      code: 'DOTFS1',
+      gameId: 'dots-and-boxes',
+      isPrivate: true,
+      maxPlayers: 2,
+      options: { dotsSize: 5 },
+      status: 'active',
+      countdown: 0,
+      players: [
+        { playerId: 'h', name: 'Host', role: 'host', ready: true, connected: true, joinedAt: 1 },
+        { playerId: 'g', name: 'Guest', role: 'guest', ready: true, connected: true, joinedAt: 2 },
+      ],
+      winnerRole: null,
+      rematchVotes: [],
+      state: createInitialGameState('dots-and-boxes', { dotsSize: 5 }),
+      createdAt: 4000,
+    };
+    const fsDots = serializeRoomForFirestore(dotsRoom);
+    assertNoNestedArrays(fsDots);
+    const restoredDots = normalizeRoomFromRtdb(fsDots)!;
+    expect((restoredDots.state as { hEdges: number[][] }).hEdges.length).toBe(6);
+    expect((restoredDots.state as { hEdges: number[][] }).hEdges[0].length).toBe(5);
+
+    const crossRoom: GameRoom = {
+      code: 'CMFS14',
+      gameId: 'cross-math',
+      isPrivate: true,
+      maxPlayers: 14,
+      options: { crossDifficulty: 'medium' },
+      status: 'active',
+      countdown: 0,
+      players: [
+        { playerId: 'h', name: 'Host', role: 'host', ready: true, connected: true, joinedAt: 1 },
+        { playerId: 'g', name: 'Guest', role: 'guest', ready: true, connected: true, joinedAt: 2 },
+      ],
+      winnerRole: null,
+      rematchVotes: [],
+      state: createInitialGameState('cross-math', { crossDifficulty: 'medium' }),
+      createdAt: 5000,
+    };
+    initializeRaceRun(crossRoom);
+    const fsCross = serializeRoomForFirestore(crossRoom);
+    assertNoNestedArrays(fsCross);
+    const restoredCross = normalizeRoomFromRtdb(fsCross)!;
+    const cmState = restoredCross.state as CrossMathRaceState;
+    expect(cmState.puzzle.grid.length).toBe(cmState.puzzle.rows);
+    expect(cmState.puzzle.equations[0].cells[0]).toHaveLength(2);
   });
 });
 
